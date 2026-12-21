@@ -32,12 +32,12 @@ Epic Fight 1.19.2（19.5.26）没有 controller-mod SPI。它的 `ControllEngine
       → cfx-compat-epicfight
 ```
 
-1.19.2 上**不使用 Mixin**。
+按键路由本身**不需要 Mixin**。仅在 Epic Fight 的 `ControllEngine` 上有一个小 Mixin 修复武器固有技能：EF 1.19.2 默认把武器固有技能与攻击绑在同一鼠标键，按下时会把该键所有映射的按下状态清空，随后靠原始 GLFW 鼠标按键做长按判定 —— 手柄永远无法满足。ControlFlex 动作按住期间，钩子让该键按判定返回 true，并把按下走 EF 自己的独立按键分支（立即发起执行请求；键鼠玩家不受影响）。
 
 ## 前置模组
 
 - **Minecraft** 1.19.2、**Forge** ≥ 43
-- **ControlFlex** ≥ 0.9.1（编译期公共 API 0.9.3）
+- **ControlFlex** ≥ 0.9.1（编译期公共 API 0.9.3；运行时接受 API ≥ 0.9.2.5）
 - **Epic Fight** ≥ 19.5（按 19.5.26 编译）
 
 ## 安装
@@ -47,7 +47,7 @@ Epic Fight 1.19.2（19.5.26）没有 controller-mod SPI。它的 `ControllEngine
 ## 绑定提示
 
 - **机动技能**（`key.epicfight.mover_skill`，默认空格）：与**跳跃绑同一手柄键** — 点按跳跃，长按触发机动技能。
-- **武器固有技能**（`key.epicfight.weapon_innate_skill`）：默认绑定鼠标左键，与攻击是同一个物理键。与攻击绑同一手柄键并设长按模式，或在 Epic Fight 按键设置中改绑该键以单独触发。
+- **武器固有技能**（`key.epicfight.weapon_innate_skill`）：绑定任意手柄键（推荐 HOLD 模式）即可 —— 按下立即发起武器固有技能请求（可蓄力技能按住蓄力、松手释放）；无需与攻击共用按键，也无需改绑 Epic Fight 的键位。
 - **技能编辑**（`key.epicfight.skill_gui`）在游戏内可用；**配置键** 已隐藏（`ignoreKeys`）。
 - 不提供指南 HUD 清单：ControlFlex 0.9.x 忽略 `config/controlflex/guides/mods/`，并改用新的 `guideHud` 格式。
 

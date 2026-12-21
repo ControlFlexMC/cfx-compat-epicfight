@@ -35,8 +35,8 @@
         {
           "key": "key.epicfight.weapon_innate_skill",
           "text": {
-            "en_us": "Bind to the same button as Attack (HOLD), or rebind this key in Epic Fight controls to trigger it separately",
-            "zh_cn": "与攻击绑定同一手柄键（长按模式）；或在 Epic Fight 按键设置里改绑该键以单独触发"
+            "en_us": "Bind to any gamepad button to trigger the weapon's innate skill (hold to charge). No need to share a button with Attack",
+            "zh_cn": "绑定任意手柄键即可触发武器固有技能（可蓄力技能按住蓄力）；无需与攻击共用按键"
           }
         },
         {

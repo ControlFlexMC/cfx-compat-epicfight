@@ -52,7 +52,7 @@ CfxEpicFightMod（ClientTickEvent.END）
 
 - `onInstallCompatConfigs` → 将打包的 `epicfight.json` 按 SHA-1 对齐到 `config/controlflex/compat/mods/`（仅在字节不同或缺失时写入），并删除遗留的 `epicfight_keys.json`；不触碰 `compat/user/`。
 - `cameraLookConsumer()` → 返回 `EpicFightCameraBridge::tryConsumeCameraTurn`。
-- `onControlFlexReady` → 校验 API ≥ `0.9.3`，初始化状态桥并记录当前 `battle_mode`。
+- `onControlFlexReady` → 校验 API ≥ `0.9.2.5`（编译依赖 0.9.3），初始化状态桥并记录当前 `battle_mode`。
 - 不覆写 `onInstallGuideAssets`：ControlFlex 0.9.x 忽略 `config/controlflex/guides/mods/`，旧指南 JSON 格式（`categories`/`trigger`）已废弃。
 
 ### CompatConfigInstaller — MC 无关工具
@@ -62,6 +62,19 @@ SHA-1 计算、字节差异门控、遗留文件删除，不依赖 Minecraft 即
 ### EpicFightStateBridge + BattleModeTracker
 
 每客户端 tick 查询 `EpicFightCapabilities.getEntityPatch(player, LocalPlayerPatch.class).isBattleMode()`，仅变化时通过 `IPlayerStateRegistry.setState` 推送 `epicfight:battle_mode`（首次观测必推，含 `false`）。注册表暂不可用时下 tick 重试。
+
+### EpicFightWeaponSkillSupport + WeaponSkillDispatch + ControllEngineMixin
+
+EF 19.5.26 默认把 `WEAPON_INNATE_SKILL` 与 `ATTACK` 绑在同一键（鼠标键 0）。按下后 `ControllEngine.attackKeyPressed` 会执行 `KeyMapping.set(MOUSE 0, false)`，把 ControlFlex 刚给 `WEAPON_INNATE_SKILL` 置上的按下状态清掉；随后的长按判定依赖 `GLFW.glfwGetMouseButton` —— 对手柄恒为 false。结果手柄按该动作会退化成轻攻击逻辑。
+
+修复（键鼠原生物理输入完全不受影响 —— 所有钩子都以 ControlFlex 报告 `epicfight:key.epicfight.weapon_innate_skill` 激活为前提）：
+
+| 钩子 | 效果 |
+|---|---|
+| `ControllEngine.isKeyDown(KeyMapping)` HEAD | ControlFlex 按住动作期间对 `WEAPON_INNATE_SKILL` 返回 `true`（覆盖长按/蓄力松手判定） |
+| `ControllEngine.weaponInnateSkillKeyPressed` HEAD | 取消共享键空操作、清除 `weaponInnatePressToggle`，改走 EF 自己的独立键分支：`sendExecuteRequest(WEAPON_INNATE)` + `shouldReserverKey()` 时 `reserveKey` 重试 |
+
+`WeaponSkillDispatch.shouldIntercept(sharedKey, actionPressed, controlFlexActionActive)` 为纯判定（有单测）。若玩家在 EF 按键设置里把该键改绑到别的键，`sharedKey` 为 false，Mixin 直接放行给 EF 原生路径。
 
 ### EpicFightCameraBridge + CameraTurnDecision
 
@@ -86,7 +99,7 @@ SHA-1 计算、字节差异门控、遗留文件删除，不依赖 Minecraft 即
 | `screenKeys.channels` | `["keyMapping"]` | 提示判断在 GUI 内读取 `KeyMapping.isDown()` |
 | `screenKeys` | `show_tooltip` | `ItemTooltipEvent` 只在界面/浮层打开时触发 |
 | `ignoreKeys` | `config` | 无默认绑定的配置键 |
-| `tips` | `weapon_innate_skill`、`mover_skill` | 与攻击/跳跃共享默认键位的行为提示 |
+| `tips` | `weapon_innate_skill`、`mover_skill` | 独立键触发固有技能提示 / 与跳跃共用键的机动技能提示 |
 | `dependencies` | `cfx_compat_epicfight` | 未装本桥接模组时配置不激活 |
 
 `mod_versions[0].version = ""` 匹配任意已装 Epic Fight 版本；版本下限由本模组 `mods.toml` 的 `[19.5,)` 约束。
@@ -96,7 +109,7 @@ SHA-1 计算、字节差异门控、遗留文件删除，不依赖 Minecraft 即
 | 项 | 值 |
 |---|---|
 | MC / Forge | 1.19.2 / 43.5.2（`forge_version_range=[43,)`，`loader_version_range=[43,)`） |
-| ControlFlex 运行时 / API | ≥ 0.9.1 / 编译 `com.github.ControlFlexMC:control-flex-api:0.9.3` |
+| ControlFlex 运行时 / API | ≥ 0.9.1 / 编译 `com.github.ControlFlexMC:control-flex-api:0.9.3`；运行时 API 下限 `0.9.2.5` |
 | Epic Fight | ≥ 19.5 / 编译 `curse.maven:epicfight-405076:5593321`（19.5.26） |
 | mod_version | 0.9.1（产物 `cfx-compat-epicfight-0.9.1[.build]-mc1.19.2-forge.jar`） |
 | `pack_format` | 9 |
@@ -104,6 +117,6 @@ SHA-1 计算、字节差异门控、遗留文件删除，不依赖 Minecraft 即
 ## 已知限制
 
 - `mover_skill` 需与 ControlFlex 内置 Jump 共用同一手柄键，才能复现 EF 的点按跳跃 / 长按机动技能。
-- `weapon_innate_skill` 默认绑定鼠标键 0（与 `attack` 是同一个 KeyMapping 键）；要分键触发需在 Epic Fight 按键设置中改绑。
+- `weapon_innate_skill` 的修复仅在 EF 保持默认共享绑定时生效；玩家手动改绑到独立键后 Mixin 放行，由 EF 原生独立键路径处理。
 - 锁敌期间直连/平滑直连视角被丢弃（EF 相机锁定目标），与 EF 自己的鼠标处理一致。
 - 不提供指南 HUD 条目：ControlFlex 0.9.x 不再读取 `guides/mods/`。

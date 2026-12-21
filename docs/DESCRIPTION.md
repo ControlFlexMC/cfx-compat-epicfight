@@ -35,7 +35,7 @@ Epic Fight 1.19.2 (19.5.26) has no controller-mod API: `ControllEngine` reads Fo
 ## Compatibility
 
 - Client-side only; works in singleplayer and multiplayer.
-- No Mixin is used on 1.19.2.
+- A small Mixin on Epic Fight's `ControllEngine` fixes Weapon Innate Skill's default shared-key/wiped-state hold detection for gamepad; physical mouse/keyboard is untouched.
 
 ---
 
@@ -57,5 +57,5 @@ Gamepad → ControlFlex (action binding + DualInput movement)
 
 - This mod is **client-side only** — it does not need to be installed on servers.
 - Make sure ControlFlex detects your controller before entering a world.
-- If Weapon Innate Skill doesn't seem to work separately, bind it to the **same button** as Attack with **HOLD** mode, or rebind `key.epicfight.weapon_innate_skill` in Epic Fight's controls screen.
+- Weapon Innate Skill can be bound to any gamepad button (HOLD recommended): pressing triggers it directly, holding charges chargeable skills. No need to share a button with Attack or rebind Epic Fight's key.
 - Bind Mobility Skill to the **same button as Jump**: tap to jump, hold to use the mobility skill.

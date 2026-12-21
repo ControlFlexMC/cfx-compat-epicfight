@@ -22,7 +22,9 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
 
     private static final Logger LOGGER = LogManager.getLogger("cfx-compat-epicfight");
     private static final String COMPAT_RESOURCE = "/assets/cfx_compat_epicfight/compat/epicfight.json";
-    private static final String MIN_API_VERSION = "0.9.3";
+    // ControlFlex 0.9.1 publishes API 0.9.2.5; newer builds publish 0.9.3.
+    // All API members used here exist since 0.9.2.5.
+    private static final String MIN_API_VERSION = "0.9.2.5";
 
     private static CfxEpicFightPlugin instance;
 
