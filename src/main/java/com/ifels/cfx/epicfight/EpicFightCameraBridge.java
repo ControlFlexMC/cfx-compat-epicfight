@@ -1,23 +1,25 @@
 package com.ifels.cfx.epicfight;
 
-import yesman.epicfight.api.client.camera.EpicFightCameraAPI;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import yesman.epicfight.client.ClientEngine;
+import yesman.epicfight.client.events.engine.RenderEngine;
+import yesman.epicfight.client.world.capabilites.entitypatch.player.LocalPlayerPatch;
+import yesman.epicfight.world.capabilities.EpicFightCapabilities;
 
 /**
- * Forwards ControlFlex turn input from the non-"simulate mouse" channels to the
- * Epic Fight camera.
+ * Forwards ControlFlex's direct / smooth-direct camera turn to Epic Fight
+ * 1.19.2 in the same cases where Epic Fight's {@code MixinMouseHandler}
+ * diverts the vanilla mouse turn:
  *
- * <p>Matches the semantics of Epic Fight's own {@code MixinMouseHandler}: when
- * the EF camera takes over ({@code camera_mode=ALWAYS} / TPS battle camera /
- * lock-on), {@link EpicFightCameraAPI#turnCamera(double, double)} returns
- * {@code true}, meaning this frame's turn has been consumed by the EF camera --
- * the caller (CF bridge) should skip writing the player's yaw/pitch.</p>
+ * <ul>
+ *   <li>turning-locked action state (and not riding a jumpable mount):
+ *       rotate the Epic Fight render camera via
+ *       {@link RenderEngine#rotateCameraByMouseInput(float, float)};</li>
+ *   <li>target locked on: drop the turn (the camera stays locked to the target).</li>
+ * </ul>
  *
- * <p>The deltas passed by CF's direct-turn / smooth-direct-turn channels are
- * calibrated "turn-before", the same calibration the vanilla mouse pipeline
- * hands to EF, so forwarding them directly rotates at the same speed as
- * "simulate mouse"; CF's EMA / aim-down-sights damping does not apply while EF
- * owns the camera (the view is decided by the EF camera, equivalent to
- * SIMULATE).</p>
+ * Anything else falls back to ControlFlex's normal player rotation.
  */
 public final class EpicFightCameraBridge {
 
@@ -25,16 +27,47 @@ public final class EpicFightCameraBridge {
     }
 
     /**
-     * @return true = the Epic Fight camera has consumed this frame's turn, CF
-     *         should not write the player's yaw/pitch; false = EF did not take
-     *         over (or the query failed), the caller keeps its original behavior.
+     * @return true = this frame's turn was consumed by Epic Fight (ControlFlex
+     *         must not write the player's yaw/pitch); false = leave it to
+     *         ControlFlex.
      */
-    public static boolean tryConsumeCameraTurn(double yaw, double pitch) {
+    public static boolean tryConsumeCameraTurn(float yaw, float pitch) {
         try {
-            return EpicFightCameraAPI.getInstance().turnCamera(yaw, pitch);
+            Minecraft mc = Minecraft.getInstance();
+            LocalPlayer player = mc.player;
+            if (player == null) {
+                return false;
+            }
+            LocalPlayerPatch patch = EpicFightCapabilities.getEntityPatch(player, LocalPlayerPatch.class);
+            if (patch == null) {
+                return false;
+            }
+
+            CameraTurnDecision.Action action = CameraTurnDecision.decide(
+                    patch.getEntityState().turningLocked(),
+                    player.isRidingJumpable(),
+                    patch.isTargetLockedOn()
+            );
+            switch (action) {
+                case DROP:
+                    return true;
+                case ROTATE_CAMERA: {
+                    ClientEngine engine = ClientEngine.getInstance();
+                    RenderEngine renderEngine = engine != null ? engine.renderEngine : null;
+                    if (renderEngine == null) {
+                        return false;
+                    }
+                    float effectivePitch = CameraTurnDecision.effectivePitch(
+                            pitch, mc.options.invertYMouse().get());
+                    // EF's MixinMouseHandler passes (xRot delta, yRot delta).
+                    renderEngine.rotateCameraByMouseInput(effectivePitch, yaw);
+                    return true;
+                }
+                default:
+                    return false;
+            }
         } catch (Throwable t) {
-            // EF in an abnormal state (e.g. patch not ready): fall back
-            // silently and let CF take its original path
+            // EF in an abnormal state (patch not ready, etc.): fall back to ControlFlex.
             return false;
         }
     }

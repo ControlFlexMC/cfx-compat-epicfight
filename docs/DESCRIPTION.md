@@ -1,26 +1,24 @@
 # Control Flex × Epic Fight
 
-A compatibility bridge that brings full controller support to Epic Fight through ControlFlex.
+A compatibility bridge that brings controller support to Epic Fight 1.19.2 through ControlFlex.
 
 ---
 
 ## What This Does
 
-Without this mod, Epic Fight **cannot see your controller** — even with ControlFlex installed. Epic Fight reads input through its own `IEpicFightControllerMod` SPI, not through standard `KeyMapping` events. This bridge registers ControlFlex as Epic Fight's controller provider and translates every button press, stick movement, and action binding between the two systems.
+Epic Fight 1.19.2 (19.5.26) has no controller-mod API: `ControllEngine` reads Forge `InputEvent.Key` / `InputEvent.MouseButton` and `KeyMapping.isDown()` / `consumeClick()`, while movement comes from vanilla `LocalPlayer.input`. This bridge ships a compat config tuned for the 19.5.26 key set (enabling both the `keyMapping` and `eventBus` ControlFlex channels), pushes Epic Fight's battle mode to ControlFlex as player state, and forwards ControlFlex's camera turn to Epic Fight's render camera when an action locks turning or a target is locked.
 
-**The result:** full gamepad control over Epic Fight's entire combat system.
+**The result:** Epic Fight combat actions, movement, skills and camera lock work with a gamepad through ControlFlex.
 
 ---
 
 ## Features
 
-- 🎮 **All combat actions mappable to controller** — Attack, Guard, Dodge, Switch Mode, Weapon Innate Skill, Mover Skill, Lock-On, and more.
-- 🕹️ **Analog stick movement integrated with combat** — left stick position is passed directly to Epic Fight, enabling precise footwork, strafing, and speed-sensitive guard detection.
-- 🎯 **Lock-on targeting** — lock onto enemies and cycle between targets using controller buttons.
-- 🔄 **Battle mode state sync** — when you switch between mining and combat mode, this bridge tells ControlFlex so it can suppress conflicting vanilla actions (e.g. blocking "use" while wielding a two-handed weapon in battle mode).
-- 📦 **Plug-and-play configs** — automatically installs optimized key routing, double-trigger prevention, and in-game tutorial guides on first launch. No manual setup required.
-- 🌐 **Localized guides** — in-game tutorials available in English and 简体中文.
-- ⌨️ **Graceful fallback** — if your controller disconnects or ControlFlex is unavailable, Epic Fight falls back to standard keyboard input without errors.
+- **All Epic Fight 1.19.2 actions mappable to controller** — Attack, Dodge, Switch Mode, Weapon Innate Skill, Mobility Skill, Lock On, Skill Editor and the weapon-innate-skill tooltip.
+- **Battle mode state sync** — pushes `epicfight:battle_mode` to ControlFlex so `playerState` conditions in compat configs (e.g. suppressing actions while wielding a weapon in battle mode) work.
+- **Camera turn takeover** — turning-locked actions rotate Epic Fight's render camera; target lock keeps the camera on the target, matching Epic Fight's own mouse handling.
+- **Plug-and-play compat config** — SHA-1-aligned into `config/controlflex/compat/mods/` on every launch; leftover `epicfight_keys.json` is cleaned up.
+- **Graceful fallback** — if ControlFlex is unavailable or the player/patch is missing, nothing is pushed or consumed and Epic Fight behaves as before.
 
 ---
 
@@ -28,29 +26,30 @@ Without this mod, Epic Fight **cannot see your controller** — even with Contro
 
 | Mod | Version |
 |-----|---------|
-| [ControlFlex](https://www.curseforge.com/minecraft/mc-mods/controlflex) | ≥ 0.8.7 |
-| [Epic Fight](https://www.curseforge.com/minecraft/mc-mods/epic-fight-mod) | ≥ 20.14 |
+| Minecraft | 1.19.2 (Forge ≥ 43) |
+| [ControlFlex](https://www.curseforge.com/minecraft/mc-mods/controlflex) | ≥ 0.9.1 |
+| [Epic Fight](https://www.curseforge.com/minecraft/mc-mods/epic-fight-mod) | ≥ 19.5 (built against 19.5.26) |
 
 ---
 
 ## Compatibility
 
-- ❌ **Not compatible with Controlify** — both mods overwrite the same Epic Fight controller binding methods and cannot coexist.
-- ✅ Works in singleplayer and multiplayer (client-side only).
+- Client-side only; works in singleplayer and multiplayer.
+- No Mixin is used on 1.19.2.
 
 ---
 
 ## How It Works
 
 ```
-Gamepad → ControlFlex (raw input + action binding system)
+Gamepad → ControlFlex (action binding + DualInput movement)
                 ↓
-         cfx-compat-epicfight (translates to Epic Fight API objects)
+         compat epicfight.json (keyMapping + eventBus + screenKeys)
                 ↓
-         Epic Fight (combat engine: attacks, guard, dodge, skills, lock-on)
+         Epic Fight 19.5.26 (ControllEngine: attacks, dodge, skills, lock-on)
+                ↕
+         cfx-compat-epicfight (battle_mode state push + camera look consumer)
 ```
-
-Two Mixin `@Overwrite`s redirect Epic Fight's hardcoded Controlify references to this bridge. An SPI plugin deploys compatibility configs and guide assets on first launch. A state bridge keeps ControlFlex aware of the player's current battle mode so item/action suppression rules work correctly.
 
 ---
 
@@ -58,4 +57,5 @@ Two Mixin `@Overwrite`s redirect Epic Fight's hardcoded Controlify references to
 
 - This mod is **client-side only** — it does not need to be installed on servers.
 - Make sure ControlFlex detects your controller before entering a world.
-- If Weapon Innate Skill doesn't seem to work, bind it to the **same button** as Attack and set the binding mode to **HOLD** in ControlFlex settings.
+- If Weapon Innate Skill doesn't seem to work separately, bind it to the **same button** as Attack with **HOLD** mode, or rebind `key.epicfight.weapon_innate_skill` in Epic Fight's controls screen.
+- Bind Mobility Skill to the **same button as Jump**: tap to jump, hold to use the mobility skill.

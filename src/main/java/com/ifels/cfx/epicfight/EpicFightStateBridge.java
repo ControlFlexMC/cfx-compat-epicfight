@@ -4,18 +4,18 @@ import com.ifels.controlflex.api.ControlFlexApi;
 import com.ifels.controlflex.api.IPlayerStateRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.eventbus.api.EventPriority;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import yesman.epicfight.api.forgeevent.ChangePlayerModeEvent;
 import yesman.epicfight.client.world.capabilites.entitypatch.player.LocalPlayerPatch;
 import yesman.epicfight.world.capabilities.EpicFightCapabilities;
-import yesman.epicfight.world.capabilities.entitypatch.player.PlayerPatch;
 
 /**
- * Detects EpicFight battle/vanilla mode and pushes state to ControlFlex via API.
+ * Pushes Epic Fight's battle/vanilla mode to ControlFlex as player state
+ * {@code epicfight:battle_mode}.
+ *
+ * <p>Epic Fight 1.19.2 has no mode-change Forge event (mode is flipped directly
+ * through {@code PlayerPatch.toBattleMode/toMiningMode} and synced by packets),
+ * so the mode is polled once per client tick and pushed only on change.</p>
  */
 public class EpicFightStateBridge {
 
@@ -23,81 +23,59 @@ public class EpicFightStateBridge {
 
     public static final String STATE_KEY = "epicfight:battle_mode";
 
-    private static final int LOGIN_QUERY_DELAY_TICKS = 20;
-
-    private volatile boolean epicFightMode = false;
-    private boolean listenerRegistered = false;
-    private int delayedQueryCountdown = -1;
+    private final BattleModeTracker tracker = new BattleModeTracker();
+    private boolean initialized = false;
+    private boolean pushed = false;
 
     public void initialize() {
-        if (listenerRegistered) {
+        if (initialized) {
             return;
         }
-        listenerRegistered = true;
-
-        epicFightMode = queryCurrentMode();
-        pushState();
-
-        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, false,
-                ChangePlayerModeEvent.class, this::onPlayerModeChanged);
-        MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false,
-                ClientPlayerNetworkEvent.LoggingIn.class, this::onClientPlayerLoggingIn);
-
-        LOGGER.info("[EpicFightStateBridge] Initialized, initial epicFightMode={}", epicFightMode);
+        initialized = true;
+        tick();
+        LOGGER.info("[EpicFightStateBridge] Initialized, initial epicFightMode={}", tracker.current());
     }
 
     public void tick() {
-        if (delayedQueryCountdown > 0) {
-            delayedQueryCountdown--;
-        } else if (delayedQueryCountdown == 0) {
-            delayedQueryCountdown = -1;
-            boolean oldState = epicFightMode;
-            epicFightMode = queryCurrentMode();
-            if (oldState != epicFightMode) {
-                pushState();
+        if (!initialized) {
+            return;
+        }
+        boolean mode = queryCurrentMode();
+        boolean changed = tracker.update(mode);
+        if (changed || !pushed) {
+            pushed = pushState(mode);
+            if (pushed && changed) {
+                LOGGER.info("[EpicFightStateBridge] battle_mode pushed: {}", mode);
             }
-            LOGGER.info("[EpicFightStateBridge] Delayed query result: epicFightMode={}", epicFightMode);
         }
     }
 
-    private void onClientPlayerLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
-        delayedQueryCountdown = LOGIN_QUERY_DELAY_TICKS;
-        LOGGER.info("[EpicFightStateBridge] Client player logging in, scheduling delayed query ({}t)",
-                LOGIN_QUERY_DELAY_TICKS);
-    }
-
-    private void onPlayerModeChanged(ChangePlayerModeEvent event) {
-        boolean oldState = epicFightMode;
-
-        if (event.isCanceled()) {
-            epicFightMode = queryCurrentMode();
-        } else {
-            epicFightMode = event.getPlayerMode() == PlayerPatch.PlayerMode.EPICFIGHT;
-        }
-
-        if (oldState != epicFightMode) {
-            pushState();
-        }
-    }
-
-    private boolean queryCurrentMode() {
+    private static boolean queryCurrentMode() {
         try {
             LocalPlayer player = Minecraft.getInstance().player;
             if (player == null) {
                 return false;
             }
-            LocalPlayerPatch patch = EpicFightCapabilities.getLocalPlayerPatch(player);
-            return patch != null && patch.isEpicFightMode();
+            LocalPlayerPatch patch = EpicFightCapabilities.getEntityPatch(player, LocalPlayerPatch.class);
+            return patch != null && patch.isBattleMode();
         } catch (Exception e) {
             LOGGER.warn("[EpicFightStateBridge] Failed to query EpicFight mode: {}", e.getMessage());
             return false;
         }
     }
 
-    private void pushState() {
-        IPlayerStateRegistry registry = ControlFlexApi.getPlayerStateRegistry();
-        if (registry != null) {
-            registry.setState(STATE_KEY, epicFightMode);
+    private static boolean pushState(boolean mode) {
+        try {
+            IPlayerStateRegistry registry = ControlFlexApi.getPlayerStateRegistry();
+            if (registry == null) {
+                LOGGER.warn("[EpicFightStateBridge] PlayerStateRegistry unavailable; will retry");
+                return false;
+            }
+            registry.setState(STATE_KEY, mode);
+            return true;
+        } catch (Exception e) {
+            LOGGER.warn("[EpicFightStateBridge] Failed to push battle_mode: {}", e.getMessage());
+            return false;
         }
     }
 }

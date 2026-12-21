@@ -1,9 +1,9 @@
 package com.ifels.cfx.epicfight;
 
 import com.ifels.controlflex.api.ControlFlexApi;
+import com.ifels.controlflex.api.ICameraLookConsumer;
 import com.ifels.controlflex.api.ICompatAssetInstaller;
 import com.ifels.controlflex.api.IControlFlexPlugin;
-import com.ifels.controlflex.api.ICameraLookConsumer;
 import com.ifels.controlflex.api.IPlayerStateRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.fml.loading.FMLPaths;
@@ -15,15 +15,14 @@ import java.io.InputStream;
 import java.nio.file.Path;
 
 /**
- * SPI plugin: registers EpicFight player state with ControlFlex when API is ready.
+ * SPI plugin: deploys the Epic Fight compat config, exposes the camera look
+ * consumer and drives the Epic Fight battle-mode player state.
  */
 public class CfxEpicFightPlugin implements IControlFlexPlugin {
 
     private static final Logger LOGGER = LogManager.getLogger("cfx-compat-epicfight");
-    private static final String GUIDE_RESOURCE = "/assets/cfx_compat_epicfight/guides/epicfight_guid.json";
-    private static final String GUIDE_FILE_NAME = "epicfight_guid.json";
     private static final String COMPAT_RESOURCE = "/assets/cfx_compat_epicfight/compat/epicfight.json";
-    private static final String MIN_API_VERSION = "0.8.8";
+    private static final String MIN_API_VERSION = "0.9.3";
 
     private static CfxEpicFightPlugin instance;
 
@@ -34,9 +33,9 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
     }
 
     /**
-     * Camera turn takeover (0.8.8): when the EF camera is available, register a
-     * consumer that ControlFlex consults before the direct-turn / smooth-turn
-     * channels write to the player's yaw/pitch.
+     * Camera turn takeover: when the Epic Fight 1.19.2 camera takes the turn
+     * input (turning-locked action state) or the player is target-locked, the
+     * consumer mirrors Epic Fight's own {@code MixinMouseHandler} redirect.
      */
     @Override
     public ICameraLookConsumer cameraLookConsumer() {
@@ -80,11 +79,6 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
                         CompatConfigInstaller.LEGACY_FILE_NAME);
             }
         }
-    }
-
-    @Override
-    public void onInstallGuideAssets(ICompatAssetInstaller installer) {
-        installer.install(GUIDE_RESOURCE, GUIDE_FILE_NAME);
     }
 
     @Override

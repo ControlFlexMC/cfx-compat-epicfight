@@ -27,13 +27,13 @@ side="CLIENT"
 [[dependencies.${mod_id}]]
 modId="${controlflex_mod_id}"
 mandatory=true
-versionRange="[0.8.8,)"
+versionRange="[0.9.1,)"
 ordering="AFTER"
 side="CLIENT"
 
 [[dependencies.${mod_id}]]
 modId="epicfight"
 mandatory=true
-versionRange="[20.14,)"
+versionRange="[19.5,)"
 ordering="AFTER"
 side="CLIENT"

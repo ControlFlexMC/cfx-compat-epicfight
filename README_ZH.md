@@ -1,57 +1,62 @@
 # cfx-compat-epicfight
 
-ControlFlex ↔ Epic Fight 桥接模组 — 通过 Epic Fight 原生 `IEpicFightControllerMod` SPI 注入手柄输入，使战斗动作、移动和武器技能支持手柄操作。
+ControlFlex ↔ Epic Fight 1.19.2 桥接模组 — 通过 ControlFlex 的 compat 通道把手柄绑定路由给 Epic Fight 19.5.26，同步 Epic Fight 战斗模式为玩家状态，并镜像 Epic Fight 的"鼠标转向→渲染相机"重定向。
 
 [English](README.md)
 
 ## 为什么需要这个模组？
 
-Epic Fight 有自己的手柄输入系统（`IEpicFightControllerMod` 接口）。如果没有注册的控制器实现，Epic Fight 会回退到检查原始 GLFW 键盘状态 — 手柄绑定永远无法满足这个条件。
+Epic Fight 1.19.2（19.5.26）没有 controller-mod SPI。它的 `ControllEngine` 监听 Forge `InputEvent.Key` / `InputEvent.MouseButton` 并读取 `KeyMapping.isDown()` / `consumeClick()`；移动读原版 `LocalPlayer.input`。ControlFlex 1.19.2 能喂到这两条路径，但它内置的 `default/epicfight.json` 仍按 Epic Fight 20.x 编写（键集过时、只开了 `keyMapping` 通道），战斗按键不会触发。
 
-**仅靠 JSON compat 配置不够**，原因：
+**仅靠 JSON 还剩两个缺口：**
 
-- Epic Fight 直接从其 controller mod 读取 `PlayerInputState`（摇杆移动、跳跃、潜行），而非从 `KeyMapping` 事件。
-- Epic Fight 按 action 查询 `ControllerBinding` 来决定输入模式。JSON 的 `skipForgeKeys` / `guiKeys` 可以路由按键事件，但无法提供 Epic Fight 所需的 `ControllerBinding` 对象。
+- Epic Fight 的战斗/挖掘模式是内部状态 — ControlFlex 的 `playerState` 条件（`epicfight:battle_mode`）需要桥接模组推送。
+- Epic Fight 在动作锁转向时把原版鼠标转向转给渲染相机（`MixinMouseHandler` → `RenderEngine.rotateCameraByMouseInput`），锁敌时丢弃转向。ControlFlex 的直连/平滑直连视角写入会绕过它，因此桥接模组注册 `ICameraLookConsumer` 复刻同一判定。
 
 ## 这个模组做了什么？
 
 | 功能 | 实现方式 |
 |------|----------|
-| **控制器输入注入** | 将 ControlFlex 注册为 Epic Fight 的控制器模组。摇杆 → `PlayerInputState`，动作 → `ControllerBinding`，全程走 Epic Fight 原生 API。 |
-| **战斗模式状态同步** | 监听 `ChangePlayerModeEvent`，实时推送 `epicfight:battle_mode` 到 ControlFlex，使 compat JSON 中的 `playerState` 条件生效（如在战斗模式下持特定武器时抑制"使用"键）。 |
-| **部署 compat 与 guide 配置** | 附带 `epicfight.json`（按键路由、`inGameKeys` 通道、`screenKeys`）和 `epicfight_guid.json`（新手手柄绑定引导）。 |
+| **Epic Fight 按键手柄化** | 将 `epicfight.json` 部署到 `config/controlflex/compat/mods/`（整份覆盖 20.x 内置配置），含 19.5.26 键集与 `keyMapping + eventBus` 通道。 |
+| **战斗模式状态同步** | 每客户端 tick 轮询 `LocalPlayerPatch.isBattleMode()`，仅变化时推送 `epicfight:battle_mode` 到 ControlFlex。 |
+| **相机转向接管** | 实现 `ICameraLookConsumer`：锁转向动作 → 旋转 Epic Fight 渲染相机；锁敌 → 吞掉转向；其余 → 走 ControlFlex 原玩家转向。 |
 
 ## 工作原理
 
 ```
 控制器硬件
-  → ControlFlex（原始输入 + 动作绑定）
-    → cfx-compat-epicfight（转换为 Epic Fight API）
-      → Epic Fight（战斗、移动、锁定、技能）
+  → ControlFlex（原始输入 + 动作绑定，内置 DualInput 移动）
+    → compat epicfight.json（keyMapping + eventBus 通道 + screenKeys）
+      → Epic Fight 19.5.26（ControllEngine、战斗、移动、技能）
+        ↕ battle_mode 玩家状态 / 相机视角消费方
+      → cfx-compat-epicfight
 ```
 
-桥接层实现了 `IEpicFightControllerMod` 接口，并通过 Mixin `@Overwrite` 将 Epic Fight 的 `controllerBinding()` 方法重定向到 ControlFlex 的动作状态追踪器，替代了硬编码的 Controlify 路径。
+1.19.2 上**不使用 Mixin**。
 
 ## 前置模组
 
-- **ControlFlex** ≥ 0.8.8
-- **Epic Fight** ≥ 20.14（Minecraft 1.20.1, Forge）
-- **Mixin** 0.8.5（Forge 内置）
-
-## 不兼容
-
-- **Controlify** — 两者都会注册为 Epic Fight 的控制器模组，只能二选一。
+- **Minecraft** 1.19.2、**Forge** ≥ 43
+- **ControlFlex** ≥ 0.9.1（编译期公共 API 0.9.3）
+- **Epic Fight** ≥ 19.5（按 19.5.26 编译）
 
 ## 安装
 
-将模组 JAR 放入 `mods/` 目录，与 ControlFlex 和 Epic Fight 并列。首次启动时，桥接模组会将 compat/guide 配置部署到 `config/controlflex/compat/mods/` 和 `config/controlflex/guides/mods/`。打包的 `epicfight.json` 每次启动都会按 SHA-1 对齐到 `compat/mods/`（该目录下手改会被覆盖）。残留的 `epicfight_keys.json` 会被删除。若要本地覆盖，请把文件拷到 `compat/user/`。
+将模组 JAR 放入 `mods/`，与 ControlFlex 和 Epic Fight 并列。每次启动都会把打包的 `epicfight.json` 按 SHA-1 对齐到 `config/controlflex/compat/mods/`（该目录下手改会被覆盖；本地覆盖请拷到 `compat/user/`）。`compat/mods/` 中残留的 `epicfight_keys.json` 会被删除。
+
+## 绑定提示
+
+- **机动技能**（`key.epicfight.mover_skill`，默认空格）：与**跳跃绑同一手柄键** — 点按跳跃，长按触发机动技能。
+- **武器固有技能**（`key.epicfight.weapon_innate_skill`）：默认绑定鼠标左键，与攻击是同一个物理键。与攻击绑同一手柄键并设长按模式，或在 Epic Fight 按键设置中改绑该键以单独触发。
+- **技能编辑**（`key.epicfight.skill_gui`）在游戏内可用；**配置键** 已隐藏（`ignoreKeys`）。
+- 不提供指南 HUD 清单：ControlFlex 0.9.x 忽略 `config/controlflex/guides/mods/`，并改用新的 `guideHud` 格式。
 
 ## 文档
 
 | 文档 | 内容 |
 |------|------|
-| [方案设计](docs/zh/design.md) | 架构分层、组件职责、数据流 |
-| [技术实现](docs/zh/implementation.md) | Mixin 策略、绑定类型、惰性 tick、状态桥 |
+| [方案设计](docs/zh/design.md) | 架构、通道模型、组件职责 |
+| [技术实现](docs/zh/implementation.md) | compat JSON 细节、状态桥、相机桥与构建 |
 
 ## 许可证
 

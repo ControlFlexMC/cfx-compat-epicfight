@@ -1,199 +1,101 @@
 # 技术实现
 
-## 注册时机
+## 生命周期
 
-Epic Fight 要求在开始处理输入前完成 controller mod 注册。注册窗口为 `FMLClientSetupEvent`：
+1. Forge 构造 `CfxEpicFightMod`；仅在 `Dist.CLIENT` 注册到 `MinecraftForge.EVENT_BUS`。
+2. ControlFlex 启动、初始化 API 后发现 `IControlFlexPlugin` 服务实现（`CfxEpicFightPlugin`）：
+   - 先执行 `onInstallCompatConfigs`：读取打包资源 `/assets/cfx_compat_epicfight/compat/epicfight.json`，与 `config/controlflex/compat/mods/epicfight.json` 比对 SHA-1，仅在文件缺失或字节不同时调用 `ICompatAssetInstaller.install(...)`，随后删除该目录下遗留的 `epicfight_keys.json`。
+   - `cameraLookConsumer()` 被 ControlFlex 的 `CameraLookConsumerRegistry` 登记，每个直连 / 平滑直连相机帧都会咨询它。
+   - `onControlFlexReady` 校验 `requireApiVersion("0.9.3")` 并调用 `stateBridge.initialize()`。
+3. 每个 `ClientTickEvent.Phase.END`，`CfxEpicFightMod` 转发给 `EpicFightStateBridge.tick()`。
 
-```java
-// CfxEpicFightMod.onClientSetup()
-CfxEpicFightControllerMod impl = new CfxEpicFightControllerMod();
-EpicFightControllerModProvider.set(MOD_ID, impl);
-```
+## Compat JSON 细节
 
-注册后，`verifyMixinApplied()` 对 `EpicFightInputAction.ATTACK` 调用 `controllerBinding()` 确认两个 Mixin 均已正确加载。此检查失败意味着桥接模组已安装但无法工作 — 以 ERROR 级别记录日志。
+`config/controlflex/compat/mods/epicfight.json` 属于 mods 层，整份覆盖 ControlFlex 内置的 `default/epicfight.json`（同 `mod_id`），因此必须自包含：
 
-## Mixin 详解
-
-### 目标方法
-
-两个 `controllerBinding()` 方法遵循相同模式。修改前：
-
-```java
-// Epic Fight 源码（简化）
-public Optional<ControllerBinding> controllerBinding() {
-    if (EpicFightControllerModProvider.get() == null)
-        throw new IllegalStateException("...");
-    return Optional.of(EpicFightControlifyControllerMod.getBinding(this));
+```json
+{
+  "mod_id": "epicfight",
+  "mod_name": "Epic Fight",
+  "dependencies": [{ "mod_id": "cfx_compat_epicfight", "mod_name": "Control Flex x Epic Fight", "home_pages": ["..."] }],
+  "config_version": "1.0.0",
+  "mod_versions": [{
+    "version": "",
+    "inGameKeys": {
+      "channels": ["keyMapping", "eventBus"],
+      "key.epicfight.switch_mode": {},
+      "key.epicfight.attack": {},
+      "key.epicfight.dodge": {},
+      "key.epicfight.weapon_innate_skill": {},
+      "key.epicfight.mover_skill": {},
+      "key.epicfight.lock_on": {},
+      "key.epicfight.skill_gui": {}
+    },
+    "screenKeys": {
+      "channels": ["keyMapping"],
+      "key.epicfight.show_tooltip": {}
+    },
+    "ignoreKeys": ["key.epicfight.config"],
+    "tips": [/* weapon_innate_skill, mover_skill */]
+  }]
 }
 ```
 
-修改后：
+各按键到达 Epic Fight 19.5.26 的路径：
+
+| 按键 | ControlFlex 派发 | Epic Fight 处理 |
+|---|---|---|
+| `attack` / `weapon_innate_skill` | `keyMapping` + `eventBus`（默认绑 MOUSE 0，走 `MouseButton`） | `ControllEngine.attackKeyPressed` / `weaponInnateSkillKeyPressed`（经 `keyHash.getAll(MOUSE 0)`） |
+| `dodge`、`lock_on`、`switch_mode` | 同上（默认键盘键，走 `InputEvent.Key`） | `dodgeKeyPressed`、`lockonPressed`、`switchModeKeyPressed` |
+| `mover_skill` | 同上（默认 `InputEvent.Key` SPACE） | `moverKeyPressed` → `moverPressToggle`，在 `inputTick` 中读原版 `options.keyJump.isDown()` 结算 |
+| `skill_gui` | `keyMapping`（`clickCount++`） | `ControllEngine.tick()` 中的 `EpicFightKeyMappings.SKILL_EDIT.consumeClick()` |
+| `show_tooltip` | `screenKeys` → `keyMapping` | `RenderEngine.itemTooltip` → `controllEngine.isKeyDown(WEAPON_INNATE_SKILL_TOOLTIP)` |
+
+要点：
+
+- 必须带 `eventBus`：EF 1.19.2 的动作由 Forge 输入事件触发，不看 `KeyMapping` 轮询。
+- `mover_skill`：EF 比较按键与 `options.keyJump` 的绑定键；点按跳跃，按过 `longPressCount` 执行机动技能。与 ControlFlex 内置 Jump 绑同一手柄键即可让 `keyJump.isDown()` 在按住时为真。
+- `weapon_innate_skill` 与 `attack` 默认都绑鼠标键 0；两个手柄键分别触发需要在 Epic Fight 按键设置中改绑 `key.epicfight.weapon_innate_skill`。
+
+## 状态桥
 
 ```java
-// Mixin 替换为
-public Optional<ControllerBinding> controllerBinding() {
-    if (EpicFightControllerModProvider.get() == null)
-        throw new IllegalStateException("...");
-    EpicFightInputAction self = (EpicFightInputAction)(Object) this;
-    return CfxEpicFightControllerMod.getBinding(self);
+// EpicFightStateBridge.tick()
+boolean mode = queryCurrentMode();      // LocalPlayerPatch.isBattleMode()；玩家/patch 为空按 false
+boolean changed = tracker.update(mode); // 首次调用必为 true
+if (changed || !pushed) {
+    pushed = pushState(mode);           // IPlayerStateRegistry.setState("epicfight:battle_mode", mode)
 }
 ```
 
-### 为什么要通过 Object 转型
+`BattleModeTracker` 去重，ControlFlex 只会在真实切换时收到状态通知；`pushed` 用于注册表暂不可用时下 tick 重试。能力查询异常按 WARN 记录并视为 `false`。
 
-`EpicFightInputAction` 是枚举。Mixin 目标类和 `this` 引用在运行时是同一类型，但 Mixin 处理器在编译期看不到这个关系（目标是 `value = EpicFightInputAction.class`，mixin 类是独立的类）。通过 `Object` 转型绕过了编译器检查，同时不会引入对 Controlify 的类引用。
+## 相机桥
 
-### remap = false
-
-Epic Fight 是混淆过的 Forge 模组。目标方法属于 Epic Fight 的 API 层，不是 Minecraft 原版代码，因此 `remap = false` 阻止 Mixin 处理器通过 MCP/Intermediary mapping 去映射目标类名。
-
-## 绑定类型
-
-### 数字绑定（`CfxControllerBinding`）
-
-每个数字动作映射到一个 ControlFlex action ID。ID 格式与 ControlFlex 内部 `ActionStateTracker` 的 key 一致：
-
-| 来源 | Action ID 格式 | 示例 |
-|------|---------------|------|
-| Epic Fight 按键 | `epicfight:<keyName>` | `"epicfight:key.epicfight.attack"` |
-| Minecraft 原版按键 | `<keyName>`（无前缀） | `"key.jump"` |
-
-`isGuiAction` 标志决定查询 ControlFlex 的哪一层：
-
-- `false`（game 层）→ `IActionStateProvider.isGameActionActive()`
-- `true`（GUI 层）→ `IActionStateProvider.isGuiActionActive()`
-
-当前唯一映射的 GUI 层动作是 `WEAPON_INNATE_SKILL_TOOLTIP` → `"epicfight:key.epicfight.show_tooltip"`。这正是桥接模组出现之前损坏的那个动作。
-
-### 模拟绑定（`CfxMovementBinding`）
-
-移动动作不经过 action tracker — ControlFlex 在原始输入层处理摇杆移动，而非作为离散动作。因此 `CfxMovementBinding` 在 `getAnalogueNow()` 中直接读取 `IControllerState` 的摇杆轴值：
+`EpicFightCameraBridge.tryConsumeCameraTurn(yaw, pitch)` 只在 ControlFlex 的 `RAW_DIRECT` / `PLAYER_DIRECT` 视角模式被咨询（`SIMULATE` 已走原版 `MouseHandler` → EF `MixinMouseHandler`，不经过消费方）。
 
 ```java
-public float getAnalogueNow() {
-    IControllerState state = input.getControllerState();
-    return switch (direction) {
-        case FORWARD  -> Math.max(0, -state.getLeftStickY());
-        case BACKWARD -> Math.max(0,  state.getLeftStickY());
-        case LEFT     -> Math.max(0, -state.getLeftStickX());
-        case RIGHT    -> Math.max(0,  state.getLeftStickX());
-    };
-}
+LocalPlayerPatch patch = EpicFightCapabilities.getEntityPatch(player, LocalPlayerPatch.class);
+Action action = CameraTurnDecision.decide(
+        patch.getEntityState().turningLocked(),
+        player.isRidingJumpable(),
+        patch.isTargetLockedOn());
 ```
 
-数字状态通过阈值判定模拟量（0.3）得出。这同时提供了模拟移动（通过 `getAnalogueNow()`）和数字边沿检测（通过 `isDigitalJustPressed()` / `isDigitalJustReleased()`）。
+| 动作 | 效果 |
+|---|---|
+| `PASS_THROUGH` | 返回 `false`，ControlFlex 照常写玩家转向 |
+| `DROP` | 返回 `true` 且不写任何值（锁敌时 EF 相机朝向目标） |
+| `ROTATE_CAMERA` | 调 `RenderEngine.rotateCameraByMouseInput(effectivePitch, yaw)` 后返回 `true` |
 
-## 惰性 Tick 模式
+参数顺序对齐 EF 的 `MixinMouseHandler`（`rotateCameraByMouseInput(xRotDelta, yRotDelta)`）：`yaw` 在后、pitch 在前。`effectivePitch` 在 `mc.options.invertYMouse().get()` 为真时取反 pitch —— EF 鼠标重定向收到的 pitch 已被原版取反，而 ControlFlex 的消费回调在其自身取反之前。
 
-两种绑定类型共享惰性 tick 刷新机制，无需在每个 client tick 显式调用 `tickAll()`：
+锁转向结束后由 EF 的 `RenderEngine.correctCamera` 解锁并把累计相机旋转写回玩家，桥接层无需额外动作。
 
-```java
-private boolean activeNow = false;
-private boolean activePreviously = false;
-private int lastTickCount = -1;
+## 构建
 
-private void refreshIfNewTick() {
-    int currentTick = CfxEpicFightMod.getClientTickCounter();
-    if (currentTick != lastTickCount) {
-        activePreviously = activeNow;
-        activeNow = queryCurrentState();
-        lastTickCount = currentTick;
-    }
-}
-```
-
-**为什么用惰性模式而非推送：**
-
-- Epic Fight 在一个 tick 内的不可预测时间点调用 binding 方法（例如 `isDigitalActiveNow()` 可能被不同的 `checkAction()` 调用点多次调用同一 action）。
-- 单次 `refreshIfNewTick()` 确保每 tick 只采样一次，同一 tick 内后续所有调用返回一致的值。
-- 无需专门的 tick 处理器 — 每 tick 的首次查询触发刷新。
-
-**为什么用自定义 tick 计数器而非 `gameTime`：**
-
-Epic Fight 的 `gameTime`（来自 `Minecraft.getInstance().level`）在世界加载前为 `0`，游戏暂停时冻结。`clientTickCounter` 在 `ClientTickEvent.Phase.END` 无条件递增，因此绑定在加载画面、暂停菜单和多人游戏登录期间均可正常工作。
-
-## 战斗模式状态桥
-
-### 问题
-
-ControlFlex 的 compat JSON 系统支持 `playerState` 条件（如"持双手武器**且**在战斗模式下时抑制攻击"）。但 Epic Fight 的战斗模式是内部状态 — 无代码集成时 ControlFlex 无法得知。
-
-### 解决方案
-
-`EpicFightStateBridge` 通过监听 Epic Fight 的模式变更事件并推送状态来打通这个隔阂：
-
-```java
-// 监听 ChangePlayerModeEvent
-private void onPlayerModeChanged(ChangePlayerModeEvent event) {
-    epicFightMode = event.getPlayerMode() == PlayerPatch.PlayerMode.EPICFIGHT;
-    pushState();
-}
-
-// 推送到 ControlFlex
-private void pushState() {
-    IPlayerStateRegistry registry = ControlFlexApi.getPlayerStateRegistry();
-    if (registry != null) {
-        registry.setState(STATE_KEY, epicFightMode);
-    }
-}
-```
-
-### 延迟初始化
-
-进入世界时，Epic Fight 的 `PlayerPatch` capability 可能尚未就绪。桥接层在 `ClientPlayerNetworkEvent.LoggingIn` 后延迟 20 tick 再查询初始状态：
-
-```java
-private void onClientPlayerLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
-    delayedQueryCountdown = LOGIN_QUERY_DELAY_TICKS;
-}
-
-public void tick() {
-    if (delayedQueryCountdown == 0) {
-        epicFightMode = queryCurrentMode();
-        pushState();
-    }
-}
-```
-
-### 事件取消处理
-
-如果 `ChangePlayerModeEvent` 被其他模组取消，桥接层会从 capability 系统重新查询实际模式，而非信任事件中的提议模式。
-
-## 回退策略
-
-每个读取 ControlFlex 状态的入口点都包含空安全检查与键盘回退：
-
-```java
-// getInputState()
-if (!ControlFlexApi.isAvailable()) return fallbackVanillaInput();
-IInputProvider input = ControlFlexApi.getInputProvider();
-if (input == null || !input.isConnected()) return fallbackVanillaInput();
-IControllerState state = input.getControllerState();
-if (state == null) return fallbackVanillaInput();
-// ... 使用 state
-```
-
-这涵盖了以下场景：
-- ControlFlex 未安装 → `fallbackVanillaInput()` 读取 `Minecraft.getInstance().player.input`
-- SDL3 初始化失败 → ControlFlex 可用但无手柄 → `KEYBOARD_MOUSE` 模式
-- 游戏中手柄断开 → 下次 `getInputMode()` 返回 `KEYBOARD_MOUSE`
-
-## 技术决策与权衡
-
-| 决策 | 理由 | 权衡 |
-|------|------|------|
-| `@Overwrite` 而非 `@Inject` | `controllerBinding()` 是完全硬编码的方法 — 不存在可部分 hook 的点 | 若 Epic Fight 大幅修改方法签名则需同步更新 |
-| 自定义 `clientTickCounter` 而非 `gameTime` | `gameTime` 在未加载世界时为 0，暂停时冻结 | 多一个字段和监听器需要维护 |
-| 惰性 tick 而非推送 tick | Epic Fight 在不可预测的时间点查询 binding；惰性模式避免冗余采样 | 可预测性略低 — 每 tick 的首次查询稍贵 |
-| 通过 `ActionStateTracker` 处理 `jump`/`sneak` | 复用 ControlFlex 已有的动作绑定系统 | 最大延迟 ~50ms（tick 粒度）— 对跳跃/潜行可接受 |
-| Epic Fight SPI 而非 GLFW/InputConstants mixin | GLFW 由父 ClassLoader（LWJGL）加载，Mixin 无法触及 | 与 Epic Fight API 耦合更紧 — 版本锁定到 Epic Fight 的 `IEpicFightControllerMod` 接口 |
-| 独立的 `CfxMovementBinding` 类 | 移动本质是模拟量；数字绑定是二值的。独立类各司其职 | 两个 binding 类而非一个带模式标志的类 |
-
-## Compat JSON 要点
-
-附带的 `epicfight.json` 承担了按键路由的主要工作（ControlFlex 0.8.7 schema）。关键设计：
-
-- **战斗动作写在 `inGameKeys`，`channels: ["keyMapping"]`** — Epic Fight 同时监听 `KeyMapping.setPressed()` 和 Forge `InputEvent`。不包含 `eventBus` 可避免每次按键触发两次（与旧 `skipForgeKeys` 意图相同）。
-- **`screenKeys` 给 `show_tooltip`** — 技能提示是界面层动作，仅在有界面打开（技能界面、背包）时激活。
-- **`show_tooltip` 与 `weapon_innate_skill` 的 tips** — 提示安装本桥接模组以获得完整手柄支持。
-- **`ignoreKeys`** — 从绑定界面隐藏调试/配置键。
+- ModDevGradle `net.neoforged.moddev.legacyforge` 2.0.141、Gradle 8.8、Java 17 工具链；`gradlew` 自动探测本机 JDK 17（可用 `ORG_GRADLE_JAVA_HOME` 覆盖）。
+- 依赖：`compileOnly com.github.ControlFlexMC:control-flex-api:0.9.3`（JitPack）、`compileOnly curse.maven:epicfight-405076:5593321`（19.5.26，CurseMaven 重映射为命名映射）、JUnit 5。
+- 无 Mixin 配置、无 refmap、无注解处理器。
+- `tools/build-forge.sh [--release] [--clean]`：设置 `MC_1_19_2_FORGE_PATH` 时部署到该实例；`--release` 时复制到 `RELEASE_DEPLOY_PATH`。
+- 测试：`CompatConfigInstallerTest`、`CameraTurnDecisionTest`、`BattleModeTrackerTest`（全部 MC 无关；依赖游戏的逻辑留在胶水类）。

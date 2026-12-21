@@ -1,199 +1,101 @@
 # Implementation
 
-## Registration Timing
+## Lifecycle
 
-Epic Fight requires the controller mod to be registered before any input processing happens. The registration window is `FMLClientSetupEvent`:
+1. Forge constructs `CfxEpicFightMod`; on `Dist.CLIENT` it registers itself on `MinecraftForge.EVENT_BUS`.
+2. ControlFlex starts, initializes its API, then discovers `IControlFlexPlugin` services (`CfxEpicFightPlugin`):
+   - `onInstallCompatConfigs` runs first: reads bundled `/assets/cfx_compat_epicfight/compat/epicfight.json`, compares SHA-1 with `config/controlflex/compat/mods/epicfight.json`, calls `ICompatAssetInstaller.install(...)` only when different/missing, then deletes legacy `epicfight_keys.json` in that folder.
+   - `cameraLookConsumer()` is registered by ControlFlex's `CameraLookConsumerRegistry` and consulted on every direct / smooth-direct camera frame.
+   - `onControlFlexReady` checks `requireApiVersion("0.9.3")` and calls `stateBridge.initialize()`.
+3. Every `ClientTickEvent.Phase.END`, `CfxEpicFightMod` forwards to `EpicFightStateBridge.tick()`.
 
-```java
-// CfxEpicFightMod.onClientSetup()
-CfxEpicFightControllerMod impl = new CfxEpicFightControllerMod();
-EpicFightControllerModProvider.set(MOD_ID, impl);
-```
+## Compat JSON Details
 
-After registration, `verifyMixinApplied()` calls `controllerBinding()` on `EpicFightInputAction.ATTACK` to confirm both Mixins loaded correctly. A failure here means the bridge is installed but non-functional — logged at ERROR level.
+`config/controlflex/compat/mods/epicfight.json` replaces ControlFlex's bundled `default/epicfight.json` wholesale (same `mod_id`, higher layer). It must therefore be self-contained:
 
-## Mixin Details
-
-### Target methods
-
-Both `controllerBinding()` methods follow the same pattern. Before:
-
-```java
-// Epic Fight source (simplified)
-public Optional<ControllerBinding> controllerBinding() {
-    if (EpicFightControllerModProvider.get() == null)
-        throw new IllegalStateException("...");
-    return Optional.of(EpicFightControlifyControllerMod.getBinding(this));
+```json
+{
+  "mod_id": "epicfight",
+  "mod_name": "Epic Fight",
+  "dependencies": [{ "mod_id": "cfx_compat_epicfight", "mod_name": "Control Flex x Epic Fight", "home_pages": ["..."] }],
+  "config_version": "1.0.0",
+  "mod_versions": [{
+    "version": "",
+    "inGameKeys": {
+      "channels": ["keyMapping", "eventBus"],
+      "key.epicfight.switch_mode": {},
+      "key.epicfight.attack": {},
+      "key.epicfight.dodge": {},
+      "key.epicfight.weapon_innate_skill": {},
+      "key.epicfight.mover_skill": {},
+      "key.epicfight.lock_on": {},
+      "key.epicfight.skill_gui": {}
+    },
+    "screenKeys": {
+      "channels": ["keyMapping"],
+      "key.epicfight.show_tooltip": {}
+    },
+    "ignoreKeys": ["key.epicfight.config"],
+    "tips": [/* weapon_innate_skill, mover_skill */]
+  }]
 }
 ```
 
-After:
+How each key reaches Epic Fight 19.5.26:
+
+| Key | ControlFlex dispatch | Epic Fight handler |
+|---|---|---|
+| `attack` / `weapon_innate_skill` | `keyMapping` + `eventBus` (`MouseButton` because bound to MOUSE 0 by default) | `ControllEngine.attackKeyPressed` / `weaponInnateSkillKeyPressed` (via `keyHash.getAll(MOUSE 0)`) |
+| `dodge`, `lock_on`, `switch_mode` | `keyMapping` + `eventBus` (`InputEvent.Key`) | `dodgeKeyPressed`, `lockonPressed`, `switchModeKeyPressed` |
+| `mover_skill` | same (default `InputEvent.Key` SPACE) | `moverKeyPressed` → `moverPressToggle`, resolved in `inputTick` using vanilla `options.keyJump.isDown()` |
+| `skill_gui` | `keyMapping` (`clickCount++`) | `EpicFightKeyMappings.SKILL_EDIT.consumeClick()` in `ControllEngine.tick()` |
+| `show_tooltip` | `screenKeys` → `keyMapping` | `RenderEngine.itemTooltip` → `controllEngine.isKeyDown(WEAPON_INNATE_SKILL_TOOLTIP)` |
+
+Notes:
+
+- `eventBus` is required: EF 1.19.2 triggers actions from Forge input events, not `KeyMapping` polling.
+- `mover_skill`: EF compares the pressed key with `options.keyJump`'s bound key; tapping jumps, holding past `longPressCount` executes the mobility skill. Binding it to the same gamepad button as ControlFlex's built-in Jump makes `keyJump.isDown()` true while held.
+- `weapon_innate_skill` and `attack` both default to mouse button 0. Two separate gamepad triggers need a rebind of `key.epicfight.weapon_innate_skill` in Epic Fight's controls screen.
+
+## State Bridge
 
 ```java
-// Mixin replaces with
-public Optional<ControllerBinding> controllerBinding() {
-    if (EpicFightControllerModProvider.get() == null)
-        throw new IllegalStateException("...");
-    EpicFightInputAction self = (EpicFightInputAction)(Object) this;
-    return CfxEpicFightControllerMod.getBinding(self);
+// EpicFightStateBridge.tick()
+boolean mode = queryCurrentMode();      // LocalPlayerPatch.isBattleMode(), false if player/patch null
+boolean changed = tracker.update(mode); // first call always true
+if (changed || !pushed) {
+    pushed = pushState(mode);           // IPlayerStateRegistry.setState("epicfight:battle_mode", mode)
 }
 ```
 
-### Why cast via Object
+`BattleModeTracker` deduplicates so ControlFlex only receives state notifications on real transitions. `pushed` retries if the registry was momentarily unavailable. Exceptions in capability lookup are logged at WARN and treated as `false`.
 
-`EpicFightInputAction` is an enum. The Mixin target class and `this` reference share the same runtime type, but the Mixin processor can't see that relationship at compile time (the target is `value = EpicFightInputAction.class`, the mixin class is a separate class). Casting through `Object` bypasses the compiler's type-checking without introducing class references to Controlify.
+## Camera Bridge
 
-### remap = false
-
-Epic Fight is an obfuscated Forge mod. The target methods belong to Epic Fight's API layer, not Minecraft vanilla, so `remap = false` prevents the Mixin processor from trying to map the target class name through MCP/Intermediary mappings.
-
-## Binding Types
-
-### Digital bindings (`CfxControllerBinding`)
-
-Each digital action maps to a ControlFlex action ID. The ID format matches ControlFlex's internal `ActionStateTracker` keys:
-
-| Source | Action ID format | Example |
-|--------|-----------------|---------|
-| Epic Fight key | `epicfight:<keyName>` | `"epicfight:key.epicfight.attack"` |
-| Minecraft vanilla key | `<keyName>` (no prefix) | `"key.jump"` |
-
-The `isGuiAction` flag determines which ControlFlex layer is queried:
-
-- `false` (game layer) → `IActionStateProvider.isGameActionActive()`
-- `true` (GUI layer) → `IActionStateProvider.isGuiActionActive()`
-
-The only GUI-layer action currently mapped is `WEAPON_INNATE_SKILL_TOOLTIP` → `"epicfight:key.epicfight.show_tooltip"`. This is the action that was broken before the bridge existed.
-
-### Analog bindings (`CfxMovementBinding`)
-
-Movement actions don't go through the action tracker — ControlFlex handles stick movement at the raw input level, not as discrete actions. Instead, `CfxMovementBinding` reads `IControllerState` stick axes directly in `getAnalogueNow()`:
+`EpicFightCameraBridge.tryConsumeCameraTurn(yaw, pitch)` is invoked for ControlFlex's `RAW_DIRECT` / `PLAYER_DIRECT` look modes (and skipped for `SIMULATE`, which already travels through vanilla `MouseHandler` → EF's `MixinMouseHandler`).
 
 ```java
-public float getAnalogueNow() {
-    IControllerState state = input.getControllerState();
-    return switch (direction) {
-        case FORWARD  -> Math.max(0, -state.getLeftStickY());
-        case BACKWARD -> Math.max(0,  state.getLeftStickY());
-        case LEFT     -> Math.max(0, -state.getLeftStickX());
-        case RIGHT    -> Math.max(0,  state.getLeftStickX());
-    };
-}
+LocalPlayerPatch patch = EpicFightCapabilities.getEntityPatch(player, LocalPlayerPatch.class);
+Action action = CameraTurnDecision.decide(
+        patch.getEntityState().turningLocked(),
+        player.isRidingJumpable(),
+        patch.isTargetLockedOn());
 ```
 
-Digital state is derived by thresholding the analog value at 0.3. This provides both analog movement (through `getAnalogueNow()`) and digital edge detection (through `isDigitalJustPressed()` / `isDigitalJustReleased()`).
+| Action | Effect |
+|---|---|
+| `PASS_THROUGH` | returns `false`; ControlFlex writes player rotation as usual |
+| `DROP` | returns `true` without writing anything (target-locked: EF camera faces the target) |
+| `ROTATE_CAMERA` | `RenderEngine.rotateCameraByMouseInput(effectivePitch, yaw)` then returns `true` |
 
-## Lazy Tick Pattern
+Argument mapping matches EF's `MixinMouseHandler` redirect (`rotateCameraByMouseInput(xRotDelta, yRotDelta)`): `yaw` is passed second, pitch first. `effectivePitch` negates pitch when `mc.options.invertYMouse().get()` is true, because EF's mouse redirect receives pitch after vanilla's inversion while ControlFlex's consumer callback runs before its own inversion.
 
-Both binding types share a lazy-tick refresh mechanism instead of requiring an explicit `tickAll()` on every client tick:
+When turning stops being locked, EF's `RenderEngine.correctCamera` unlocks and writes the accumulated camera rotation back to the player — no action is needed from the bridge.
 
-```java
-private boolean activeNow = false;
-private boolean activePreviously = false;
-private int lastTickCount = -1;
+## Build
 
-private void refreshIfNewTick() {
-    int currentTick = CfxEpicFightMod.getClientTickCounter();
-    if (currentTick != lastTickCount) {
-        activePreviously = activeNow;
-        activeNow = queryCurrentState();
-        lastTickCount = currentTick;
-    }
-}
-```
-
-**Why lazy instead of push:**
-
-- Epic Fight calls binding methods at unpredictable times within a tick (e.g. `isDigitalActiveNow()` may be called multiple times for the same action from different `checkAction()` sites).
-- A single `refreshIfNewTick()` ensures state is sampled once per tick, and all subsequent calls within the same tick return consistent values.
-- No dedicated tick handler needed — the first query each tick triggers the refresh.
-
-**Why a custom tick counter instead of `gameTime`:**
-
-Epic Fight's `gameTime` (from `Minecraft.getInstance().level`) is `0` before world load and freezes when the game is paused. `clientTickCounter` increments unconditionally on `ClientTickEvent.Phase.END`, so bindings work during loading screens, pause menus, and multiplayer login.
-
-## Battle Mode State Bridge
-
-### Problem
-
-ControlFlex's compat JSON system supports `playerState` conditions (e.g. "suppress attack when holding two-hand weapons **and** in battle mode"). But Epic Fight's battle mode is internal state — ControlFlex has no way to know it without code integration.
-
-### Solution
-
-`EpicFightStateBridge` bridges this gap by listening to Epic Fight's mode-change event and pushing state:
-
-```java
-// Listens to ChangePlayerModeEvent
-private void onPlayerModeChanged(ChangePlayerModeEvent event) {
-    epicFightMode = event.getPlayerMode() == PlayerPatch.PlayerMode.EPICFIGHT;
-    pushState();
-}
-
-// Pushes to ControlFlex
-private void pushState() {
-    IPlayerStateRegistry registry = ControlFlexApi.getPlayerStateRegistry();
-    if (registry != null) {
-        registry.setState(STATE_KEY, epicFightMode);
-    }
-}
-```
-
-### Delayed initialization
-
-On world join, Epic Fight's `PlayerPatch` capability may not be available immediately. The bridge defers the initial query by 20 ticks after `ClientPlayerNetworkEvent.LoggingIn`:
-
-```java
-private void onClientPlayerLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
-    delayedQueryCountdown = LOGIN_QUERY_DELAY_TICKS;
-}
-
-public void tick() {
-    if (delayedQueryCountdown == 0) {
-        epicFightMode = queryCurrentMode();
-        pushState();
-    }
-}
-```
-
-### Event cancellation handling
-
-If `ChangePlayerModeEvent` is cancelled by another mod, the bridge re-queries the actual mode from the capability system instead of trusting the event's proposed mode.
-
-## Fallback Strategy
-
-Every entry point that reads ControlFlex state includes null-safety checks with keyboard fallback:
-
-```java
-// getInputState()
-if (!ControlFlexApi.isAvailable()) return fallbackVanillaInput();
-IInputProvider input = ControlFlexApi.getInputProvider();
-if (input == null || !input.isConnected()) return fallbackVanillaInput();
-IControllerState state = input.getControllerState();
-if (state == null) return fallbackVanillaInput();
-// ... use state
-```
-
-This handles:
-- ControlFlex not installed → `fallbackVanillaInput()` reads `Minecraft.getInstance().player.input`
-- SDL3 initialization failed → ControlFlex available but no controller → `KEYBOARD_MOUSE` mode
-- Controller disconnected mid-game → next `getInputMode()` returns `KEYBOARD_MOUSE`
-
-## Technical Decisions & Tradeoffs
-
-| Decision | Rationale | Tradeoff |
-|----------|-----------|----------|
-| `@Overwrite` rather than `@Inject` | `controllerBinding()` is a complete hardcoded method — no partial hook point exists | Breaks if Epic Fight significantly changes the method signature |
-| Custom `clientTickCounter` over `gameTime` | `gameTime` is 0 without a loaded world and freezes on pause | One more field and listener to maintain |
-| Lazy tick over push tick | Epic Fight queries bindings at unpredictable points; lazy avoids redundant sampling | Slightly less predictable — first query each tick is marginally more expensive |
-| `jump`/`sneak` via `ActionStateTracker` | Reuses ControlFlex's existing action binding system | ~50ms max latency (tick granularity) — acceptable for jump/sneak but noticeable if used for frame-precise actions |
-| Epic Fight SPI over GLFW/InputConstants mixin | GLFW is loaded by the parent classloader (LWJGL), Mixin can't reach it | Tighter coupling to Epic Fight's API — version-locked to Epic Fight's `IEpicFightControllerMod` interface |
-| Separate `CfxMovementBinding` class | Movement is analog by nature; digital bindings are binary. Separate classes keep each simple | Two binding classes instead of one with mode flags |
-
-## Compat JSON Highlights
-
-The bundled `epicfight.json` does the heavy lifting for key routing (ControlFlex 0.8.7 schema). Key decisions:
-
-- **`inGameKeys` with `channels: ["keyMapping"]` on combat actions** — Epic Fight listens on both `KeyMapping.setPressed()` and Forge `InputEvent`. Omitting `eventBus` prevents every action from firing twice per press (same intent as the old `skipForgeKeys` list).
-- **`screenKeys` for `show_tooltip`** — tooltip display is a screen-layer action; it should only activate while a screen is open (skill screen, inventory).
-- **Install tips** on `show_tooltip` and `weapon_innate_skill` — point players at this bridge mod for full controller support.
-- **`ignoreKeys`** hide debug/config bindings from the mapping UI.
+- ModDevGradle `net.neoforged.moddev.legacyforge` 2.0.141, Gradle 8.8, Java 17 toolchain; `gradlew` auto-detects a local JDK 17 (override with `ORG_GRADLE_JAVA_HOME`).
+- Dependencies: `compileOnly com.github.ControlFlexMC:control-flex-api:0.9.3` (JitPack), `compileOnly curse.maven:epicfight-405076:5593321` (19.5.26, CurseMaven remapped to named), JUnit 5 for tests.
+- No Mixin config, no refmap, no annotation processor.
+- `tools/build-forge.sh [--release] [--clean]`: deploys to `MC_1_19_2_FORGE_PATH` when set, copies release artifact to `RELEASE_DEPLOY_PATH` with `--release`.
+- Tests: `CompatConfigInstallerTest`, `CameraTurnDecisionTest`, `BattleModeTrackerTest` (all Minecraft-free; production logic that needs the game lives in the glue classes).

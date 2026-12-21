@@ -2,153 +2,108 @@
 
 ## 问题
 
-Epic Fight 有自己的手柄抽象层（`IEpicFightControllerMod` SPI）。启动时它检查是否注册了 controller mod：
+Epic Fight 1.19.2（`19.5.26`）**没有控制器模组抽象**：不存在 `IEpicFightControllerMod`、`ControllerBinding`、`PlayerInputState`、`EpicFightInputAction`。它的客户端输入都在 `ControllEngine`：
 
-- 有 → 使用 `controllerBinding()` 和 `getInputState()` 处理所有输入。
-- 无 → 回退到 GLFW 键盘轮询，手柄绑定永远无法触发。
+- 战斗按键来自 Forge `InputEvent.Key` / `InputEvent.MouseButton`，经 `KeyMappingLookup` 路由到各按键处理函数；
+- 按住状态与一次性按键读取 `KeyMapping.isDown()` 与 `KeyMapping.consumeClick()`；
+- 移动读原版 `LocalPlayer.input`（`MovementInputUpdateEvent`）。
 
-没有 ControlFlex 桥接层时，即使安装了 ControlFlex 并连接了手柄，Epic Fight 仍将玩家视为纯键盘用户。
+因此 1.20.1 的做法（注册 controller mod、`@Overwrite controllerBinding()`、提供 `PlayerInputState`）在 1.19.2 上没有任何挂点，已整体移除。
 
-**为什么仅靠 JSON compat 配置不够：**
+ControlFlex 0.9.x 为动态模组按键提供 compat **派发通道**（compat JSON 的 `channels`）：`keyMapping` 写 `KeyMapping` 按下状态与 `clickCount`，`eventBus` 投递 Forge `InputEvent.Key` / `InputEvent.MouseButton.Pre`。两者合起来恰好覆盖 Epic Fight 1.19.2 的读取点：
 
-| 问题 | JSON 为什么解决不了 |
-|------|---------------------|
-| Epic Fight 直接读取 `PlayerInputState` | `PlayerInputState` 包含摇杆轴值、移动冲量、跳跃/潜行布尔值 — 这些不经过 `KeyMapping`。JSON 能路由按键事件，但无法填充结构化输入状态。 |
-| Epic Fight 每个 action 查询 `ControllerBinding` | 每个 `InputAction` 枚举值调用 `controllerBinding()` 决定走手柄还是键盘路径。JSON 没法返回 `ControllerBinding` 对象。 |
-| `controllerBinding()` 硬编码指向 Controlify | Epic Fight 源码直接调用 `EpicFightControlifyControllerMod.getBinding(this)` — 没有注册表或 service loader 机制支持替代的控制器模组。 |
+| 通道 | ControlFlex 行为 | Epic Fight 1.19.2 读取点 |
+|---|---|---|
+| `keyMapping` | `KeyMapping` 置 down + `clickCount++` | `ControllEngine.isKeyDown()`、`consumeClick()` |
+| `eventBus` | `ForgeHooksClient.onKeyInput` / `InputEvent.MouseButton.Pre` | `ControllEngine` 的 `mouseEvent` / `keyboardEvent` |
+
+移动不需要桥接：ControlFlex 把自己的 `DualInput` 装成 `LocalPlayer.input`，Epic Fight 的 `inputTick` 天然消费它。
+
+还有两项能力需要代码：
+
+- **战斗模式状态**：19.5.26 没有 `ChangePlayerModeEvent`，模式由 `PlayerPatch.toBattleMode/toMiningMode` 直接翻转（指令、自动切换、网络包）。ControlFlex 的 `playerState` 条件需要桥接模组推送 `epicfight:battle_mode`。
+- **相机转向接管**：`MixinMouseHandler` 重定向 `LocalPlayer.turn(yRot, xRot)` — `turningLocked()` 时调用 `RenderEngine.rotateCameraByMouseInput(xRotDelta, yRotDelta)`；锁敌时丢弃转向。ControlFlex 的直连/平滑直连视角直接写玩家 yaw/pitch，绕过了该重定向。桥接模组用 `ICameraLookConsumer` 复刻同一判定。
 
 ## 架构
 
-三层解耦，桥接层居中：
-
 ```
-┌──────────────────────────────────────────────┐
-│                  Epic Fight                   │
-│                                              │
-│  InputManager.checkAction()                  │
-│    → controllerMod.getInputMode()            │
-│    → action.controllerBinding()  [Mixin]     │
-│    → controllerMod.getInputState()           │
-└──────────────────┬───────────────────────────┘
-                   │ IEpicFightControllerMod
-┌──────────────────┴───────────────────────────┐
-│            cfx-compat-epicfight               │
-│                                              │
-│  CfxEpicFightControllerMod                   │
-│  ├── getInputMode()    → MIXED / KBM         │
-│  ├── getInputState()   → PlayerInputState    │
-│  └── getBinding()      → ControllerBinding   │
-│                                              │
-│  CfxControllerBinding   （数字动作）          │
-│  CfxMovementBinding     （模拟摇杆）          │
-│  ActionBindingMapper    （动作→绑定映射表）   │
-│  EpicFightStateBridge   （战斗模式同步）      │
-└──────────────────┬───────────────────────────┘
-                   │ ControlFlexApi / SPI
-┌──────────────────┴───────────────────────────┐
-│                ControlFlex                    │
-│                                              │
-│  IActionStateProvider   （game/GUI 动作）     │
-│  IInputProvider         （控制器状态）        │
-│  IPlayerStateRegistry   （模组状态推送）      │
-│  IControlFlexPlugin     （生命周期回调）      │
-└──────────────────────────────────────────────┘
+手柄 → ControlFlex 0.9.1
+   ├─ inGameKeys（keyMapping + eventBus）──→ Epic Fight ControllEngine
+   ├─ DualInput（player.input）────────────→ Epic Fight MovementInputUpdateEvent
+   ├─ screenKeys（keyMapping）─────────────→ ItemTooltipEvent（武器固有技能提示）
+   └─ ICameraLookConsumer
+         → EpicFightCameraBridge → CameraTurnDecision
+              ├─ ROTATE_CAMERA → RenderEngine.rotateCameraByMouseInput(pitch, yaw)
+              ├─ DROP          → 吞掉本帧（锁敌）
+              └─ PASS_THROUGH  → ControlFlex 写玩家转向
+
+CfxEpicFightMod（ClientTickEvent.END）
+   → CfxEpicFightPlugin.getStateBridge().tick()
+        → EpicFightStateBridge → BattleModeTracker → IPlayerStateRegistry("epicfight:battle_mode")
 ```
 
 ## 组件职责
 
-### CfxEpicFightMod — Forge 模组入口
+### CfxEpicFightMod — Forge 入口
 
-- 在 `FMLClientSetupEvent` 中将 `CfxEpicFightControllerMod` 注册到 Epic Fight 的 `EpicFightControllerModProvider`。
-- 维护 `clientTickCounter`（每个 `ClientTickEvent` 递增），供 binding 检测 tick 边界，避免依赖 `gameTime`（暂停或 `level==null` 时会冻结）。
-- 启动时验证 Mixin 是否生效 — 对已知 action 调用 `controllerBinding()` 并记录成功/失败日志。
+仅客户端的 `@Mod`。注册到 Forge 事件总线，在 `ClientTickEvent.Phase.END` 调 `CfxEpicFightPlugin.getStateBridge().tick()`。
 
 ### CfxEpicFightPlugin — ControlFlex SPI 插件
 
-- 实现 `IControlFlexPlugin` 进行生命周期集成：
-  - `onInstallCompatConfigs` → 部署 `epicfight.json` 到 `config/controlflex/compat/mods/`。该文件每次启动按 SHA-1 与打包资源对齐；`mods/` 下残留的 `epicfight_keys.json` 会被删除。不修改 `compat/user/`。
-  - `onInstallGuideAssets` → 部署 `epicfight_guid.json` 到 `config/controlflex/guides/mods/`。
-  - `onControlFlexReady` → API provider 就绪后初始化状态桥。
-- 版本检查 ControlFlex API ≥ 0.8.7。
+- `onInstallCompatConfigs` → 将打包的 `epicfight.json` 按 SHA-1 对齐到 `config/controlflex/compat/mods/`（仅在字节不同或缺失时写入），并删除遗留的 `epicfight_keys.json`；不触碰 `compat/user/`。
+- `cameraLookConsumer()` → 返回 `EpicFightCameraBridge::tryConsumeCameraTurn`。
+- `onControlFlexReady` → 校验 API ≥ `0.9.3`，初始化状态桥并记录当前 `battle_mode`。
+- 不覆写 `onInstallGuideAssets`：ControlFlex 0.9.x 忽略 `config/controlflex/guides/mods/`，旧指南 JSON 格式（`categories`/`trigger`）已废弃。
 
-### CfxEpicFightControllerMod — 控制器模组实现
+### CompatConfigInstaller — MC 无关工具
 
-- 实现 `IEpicFightControllerMod`：
-  - `getInputMode()`：当 ControlFlex 可用且有手柄连接时返回 `MIXED`；否则返回 `KEYBOARD_MOUSE`。这一个方法的返回值决定了 Epic Fight 整个手柄路径的开关。
-  - `getInputState()`：从 ControlFlex 的 `IControllerState`（摇杆轴）和 `IActionStateProvider`（跳跃/潜行）构建 `PlayerInputState`。任何 null 检查失败时回退到原版 `PlayerInput`。
-- 对外暴露静态 `getBinding()` 方法供 Mixin 回调，内部委托给 `ActionBindingMapper`。
+SHA-1 计算、字节差异门控、遗留文件删除，不依赖 Minecraft 即可单测。
 
-### ActionBindingMapper — 动作到绑定的映射表
+### EpicFightStateBridge + BattleModeTracker
 
-- 将每个 Epic Fight `InputAction` 枚举值映射到对应的 `ControllerBinding` 实现。
-- 分三类：
-  - **EpicFight 数字动作**（ATTACK、GUARD、DODGE 等）→ `CfxControllerBinding`，对应 game 层 action ID，如 `"epicfight:key.epicfight.attack"`。
-  - **Minecraft 数字动作**（JUMP、SNEAK、ATTACK_DESTROY 等）→ `CfxControllerBinding`，对应原版 key ID，如 `"key.jump"`。
-  - **模拟摇杆动作**（MOVE_FORWARD/BACKWARD/LEFT/RIGHT）→ `CfxMovementBinding`，直接读取摇杆轴值。
-- 无绑定的动作（OPEN_SKILL_SCREEN 等）返回 `Optional.empty()`，Epic Fight 回退到键盘检查路径。
+每客户端 tick 查询 `EpicFightCapabilities.getEntityPatch(player, LocalPlayerPatch.class).isBattleMode()`，仅变化时通过 `IPlayerStateRegistry.setState` 推送 `epicfight:battle_mode`（首次观测必推，含 `false`）。注册表暂不可用时下 tick 重试。
 
-### CfxControllerBinding — 数字动作绑定
+### EpicFightCameraBridge + CameraTurnDecision
 
-- 将 ControlFlex 的 `IActionStateProvider`（game 或 GUI 层）包装为 Epic Fight 的 `ControllerBinding`。
-- 惰性 tick 刷新：每新 tick 将 `activeNow → activePreviously`，然后查询 ControlFlex 获取当前状态。
-- 实现了 `ControllerBinding` 的所有边沿检测方法（`isDigitalJustPressed`、`isDigitalJustReleased` 等）。
+`CameraTurnDecision.decide(turningLocked, ridingJumpable, targetLockedOn)` 对齐 EF 的分支顺序：
 
-### CfxMovementBinding — 模拟摇杆绑定
+| turningLocked | ridingJumpable | targetLockedOn | 动作 |
+|---|---|---|---|
+| false | 任意 | false | PASS_THROUGH |
+| false | 任意 | true | DROP |
+| true | true | false | PASS_THROUGH |
+| true | true | true | DROP |
+| true | false | 任意 | ROTATE_CAMERA |
 
-- 直接读取 `IControllerState` 的摇杆轴值（不经过 action tracker），返回 0.0–1.0 模拟量。
-- 数字状态由阈值判定（0.3）— 对应轴超过阈值即为 active。
-- 与 `CfxControllerBinding` 相同的惰性 tick 模式。
+`ROTATE_CAMERA` 时先按 `invertYMouse` 取反 pitch（EF 的鼠标重定向拿到的已是原版取反后的 pitch，而 CF 的消费回调早于其自身取反），再调 `RenderEngine.rotateCameraByMouseInput(pitch, yaw)`。任何异常都返回 `false`，让 ControlFlex 走原路径。
 
-### EpicFightStateBridge — 战斗模式状态同步
+## Compat JSON（`epicfight.json`，EF 19.5.26）
 
-- 监听 Epic Fight 的 `ChangePlayerModeEvent`，检测战斗/普通模式切换。
-- 将 `epicfight:battle_mode` 状态推送到 ControlFlex 的 `IPlayerStateRegistry`。
-- 处理登录时序：在 `ClientPlayerNetworkEvent.LoggingIn` 后延迟 20 tick 再查询初始状态，确保 Epic Fight 的能力系统已初始化。
-- 该状态被 compat JSON 中的 `itemSuppressKeys.playerState` 条件所消费。
+| 段 | 内容 | 理由 |
+|---|---|---|
+| `inGameKeys.channels` | `["keyMapping", "eventBus"]` | EF `ControllEngine` 需要 `InputEvent` 触发 + `isDown`/`consumeClick` |
+| `inGameKeys` | `switch_mode`、`attack`、`dodge`、`weapon_innate_skill`、`mover_skill`、`lock_on`、`skill_gui` | 19.5.26 全部可操作按键（`guard` 未注册；`lock_on_shift_*` 仅 20.x 有） |
+| `screenKeys.channels` | `["keyMapping"]` | 提示判断在 GUI 内读取 `KeyMapping.isDown()` |
+| `screenKeys` | `show_tooltip` | `ItemTooltipEvent` 只在界面/浮层打开时触发 |
+| `ignoreKeys` | `config` | 无默认绑定的配置键 |
+| `tips` | `weapon_innate_skill`、`mover_skill` | 与攻击/跳跃共享默认键位的行为提示 |
+| `dependencies` | `cfx_compat_epicfight` | 未装本桥接模组时配置不激活 |
 
-## Mixin 策略
+`mod_versions[0].version = ""` 匹配任意已装 Epic Fight 版本；版本下限由本模组 `mods.toml` 的 `[19.5,)` 约束。
 
-Epic Fight 在 `controllerBinding()` 中硬编码了 `EpicFightControlifyControllerMod.getBinding(this)`。要重定向到 ControlFlex：
+## 依赖与版本口径
 
-- **目标**: `EpicFightInputAction.controllerBinding()` 和 `MinecraftInputAction.controllerBinding()`。
-- **策略**: `@Overwrite` 整个方法体。
-- **为什么用 `@Overwrite`**: 该方法逻辑是一个硬编码的类引用 — 没有注入点或注册表可供 hook。`@Overwrite` 是最干净的替换方式。
-- **关键约束**: Mixin **绝不引用** `EpicFightControlifyControllerMod` — 如果 Controlify 未安装，引用其类会导致 `ClassNotFoundException`。取而代之的是 cast `this` 并调用 `CfxEpicFightControllerMod.getBinding()`。
-- **兼容性**: 此 Mixin 与 Controlify 冲突（两者都 overwrite 同一方法）。在 `mods.toml` 中声明不兼容。
+| 项 | 值 |
+|---|---|
+| MC / Forge | 1.19.2 / 43.5.2（`forge_version_range=[43,)`，`loader_version_range=[43,)`） |
+| ControlFlex 运行时 / API | ≥ 0.9.1 / 编译 `com.github.ControlFlexMC:control-flex-api:0.9.3` |
+| Epic Fight | ≥ 19.5 / 编译 `curse.maven:epicfight-405076:5593321`（19.5.26） |
+| mod_version | 0.9.1（产物 `cfx-compat-epicfight-0.9.1[.build]-mc1.19.2-forge.jar`） |
+| `pack_format` | 9 |
 
-## 数据流
+## 已知限制
 
-### 战斗动作（如 ATTACK）
-
-```
-手柄按键按下
-  → ControlFlex ActionStateTracker: "epicfight:key.epicfight.attack" = 激活
-    → Epic Fight: InputManager.checkAction(ATTACK)
-      → action.controllerBinding()  [Mixin → CfxEpicFightControllerMod.getBinding()]
-        → ActionBindingMapper.get(ATTACK) → CfxControllerBinding
-          → CfxControllerBinding.isDigitalActiveNow()
-            → IActionStateProvider.isGameActionActive("epicfight:key.epicfight.attack")
-              → true → Epic Fight 触发攻击
-```
-
-### 移动
-
-```
-左摇杆
-  → ControlFlex IControllerState.leftStickX/Y
-    → Epic Fight: controllerMod.getInputState()
-      → CfxEpicFightControllerMod.getInputState()
-        → PlayerInputState(forwardImpulse=-leftStickY, leftImpulse=-leftStickX, ...)
-          → Epic Fight 驱动玩家移动
-```
-
-### 状态同步
-
-```
-Epic Fight: 玩家切换到战斗模式
-  → ChangePlayerModeEvent 触发
-    → EpicFightStateBridge.onPlayerModeChanged()
-      → IPlayerStateRegistry.setState("epicfight:battle_mode", true)
-        → ControlFlex 更新 playerState
-          → compat JSON 中带 playerState 条件的 itemSuppressKeys 生效
-```
+- `mover_skill` 需与 ControlFlex 内置 Jump 共用同一手柄键，才能复现 EF 的点按跳跃 / 长按机动技能。
+- `weapon_innate_skill` 默认绑定鼠标键 0（与 `attack` 是同一个 KeyMapping 键）；要分键触发需在 Epic Fight 按键设置中改绑。
+- 锁敌期间直连/平滑直连视角被丢弃（EF 相机锁定目标），与 EF 自己的鼠标处理一致。
+- 不提供指南 HUD 条目：ControlFlex 0.9.x 不再读取 `guides/mods/`。
