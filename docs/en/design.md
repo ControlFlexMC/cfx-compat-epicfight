@@ -30,6 +30,7 @@ Two capabilities still need code:
 Gamepad → ControlFlex 0.9.1
    ├─ inGameKeys (keyMapping + eventBus) ──→ Epic Fight ControllEngine
    ├─ weapon_innate_skill (keyMapping only) → EpicFightWeaponSkillBridge → sendExecuteRequest
+   ├─ cfx_compat_epicfight:guard (native action) → EpicFightGuardBridge → hold vanilla keyUse → GuardSkill
    ├─ DualInput (player.input) ────────────→ Epic Fight MovementInputUpdateEvent
    ├─ screenKeys (keyMapping) ─────────────→ ItemTooltipEvent (weapon innate skill tooltip)
    └─ ICameraLookConsumer
@@ -39,19 +40,22 @@ Gamepad → ControlFlex 0.9.1
               └─ PASS_THROUGH  → ControlFlex writes player rotation
 
 CfxEpicFightMod (ClientTickEvent.END)
-   → CfxEpicFightPlugin.getStateBridge().tick()
-        → EpicFightStateBridge → BattleModeTracker → IPlayerStateRegistry("epicfight:battle_mode")
+   ├─ CfxEpicFightPlugin.getStateBridge().tick()
+   │     → EpicFightStateBridge → BattleModeTracker → IPlayerStateRegistry("epicfight:battle_mode")
+   ├─ CfxEpicFightPlugin.getWeaponSkillBridge().tick()
+   └─ CfxEpicFightPlugin.getGuardBridge().tick()
 ```
 
 ## Component Roles
 
 ### CfxEpicFightMod — Forge entry point
 
-Client-only `@Mod`. Registers on the Forge event bus and drives `CfxEpicFightPlugin.getStateBridge().tick()` on `ClientTickEvent.Phase.END`.
+Client-only `@Mod`. Registers on the Forge event bus and on `ClientTickEvent.Phase.END` ticks the plugin's state bridge, weapon-skill bridge and guard bridge.
 
 ### CfxEpicFightPlugin — ControlFlex SPI plugin
 
 - `onInstallCompatConfigs` → SHA-1-aligns bundled `epicfight.json` into `config/controlflex/compat/mods/` (overwrites only when bytes differ or missing) and deletes leftover `epicfight_keys.json`. Never touches `compat/user/`.
+- `onRegisterActions` → registers the native ControlFlex action `cfx_compat_epicfight:guard` (in-game only, no default binding; the compat config's `cfxActions` attributes it to the Epic Fight card).
 - `cameraLookConsumer()` → returns `EpicFightCameraBridge::tryConsumeCameraTurn`.
 - `onControlFlexReady` → requires API ≥ `0.9.2.5` (compiled against 0.9.3), initializes the state bridge, logs the current `battle_mode`.
 - No `onInstallGuideAssets`: ControlFlex 0.9.x ignores `config/controlflex/guides/mods/` and the old guide JSON format (`categories`/`trigger`) is obsolete.
@@ -63,6 +67,14 @@ SHA-1 computation, byte-diff overwrite gate, legacy file deletion. Unit-tested w
 ### EpicFightStateBridge + BattleModeTracker
 
 Queries `EpicFightCapabilities.getEntityPatch(player, LocalPlayerPatch.class).isBattleMode()` once per client tick and pushes `epicfight:battle_mode` via `IPlayerStateRegistry.setState` only when changed (first observation always pushes, including `false`). Retries while the registry is unavailable.
+
+### EpicFightGuardBridge + GuardUseInjection
+
+Epic Fight 1.19.2 has no usable guard key: `EpicFightKeyMappings.GUARD` exists but `registerKeys` never registers it, `ControllEngine.guardPressed` is an empty stub, and guarding is actually triggered by the vanilla use key (`GuardSkill` listens to `CLIENT_ITEM_USE_EVENT`/`SERVER_ITEM_USE_EVENT` from `PlayerInteractEvent.RightClickItem` and calls `startUsingItem(MAIN_HAND)`).
+
+The bridge exposes a ControlFlex-native action `cfx_compat_epicfight:guard` instead of a fake `KeyMapping`. While the action is active and safe (`player != null`, `level != null`, `screen == null`), `EpicFightGuardBridge` holds `options.keyUse` down via `KeyMapping.set(key, true)`; vanilla `Minecraft.handleKeybinds()` then runs `startUseItem()` → `GuardSkill` starts guarding. When the action ends (or a screen opens), it releases the key unless ControlFlex's own built-in `use` action is still active, in which case ownership is handed to it.
+
+`GuardUseInjection` is the Minecraft-free ownership state machine: it emits `PRESS`/`RELEASE`/`NONE`, borrows a key already held externally without owning it, re-presses if an owned key is cleared mid-hold, and never releases a key an external holder still needs. Unit-tested.
 
 ### EpicFightWeaponSkillBridge + WeaponSkillPressController + ControllEngineMixin
 
@@ -99,7 +111,8 @@ For `ROTATE_CAMERA`, `effectivePitch(pitch, invertYMouse)` applies vanilla's Y-i
 |---|---|---|
 | `inGameKeys.channels` | `["keyMapping", "eventBus"]` | Needed by EF `ControllEngine` (`InputEvent` triggers + `isDown`/`consumeClick`) for most actions |
 | `inGameKeys["key.epicfight.weapon_innate_skill"]` | `{ "channels": ["keyMapping"] }` | Avoids broadcasting the shared left-mouse Forge event; the bridge drives this skill directly |
-| `inGameKeys` | `switch_mode`, `attack`, `dodge`, `weapon_innate_skill`, `mover_skill`, `lock_on`, `skill_gui` | All operable 19.5.26 keys (`guard` is not registered; `lock_on_shift_*` are 20.x-only) |
+| `inGameKeys` | `switch_mode`, `attack`, `dodge`, `weapon_innate_skill`, `mover_skill`, `lock_on`, `skill_gui` | All operable 19.5.26 keys (`guard` is never registered, so guard is exposed as the native `cfx_compat_epicfight:guard` action; `lock_on_shift_*` are 20.x-only) |
+| `cfxActions` | `cfx_compat_epicfight:guard` | Attributes the native guard action to the Epic Fight card (attribution only; it stays in every global list) |
 | `screenKeys.channels` | `["keyMapping"]` | Tooltip check reads `KeyMapping.isDown()` inside GUI screens |
 | `screenKeys` | `show_tooltip` | `ItemTooltipEvent` only fires while a screen/overlay is open |
 | `ignoreKeys` | `config` | Unbound configuration key |
@@ -122,5 +135,6 @@ For `ROTATE_CAMERA`, `effectivePitch(pitch, invertYMouse)` applies vanilla's Y-i
 
 - `mover_skill` needs to share its gamepad button with ControlFlex's built-in Jump to reproduce EF's tap-jump / hold-mobility behavior.
 - `weapon_innate_skill` is driven by the bridge on press + retry; it still requires Epic Fight's Weapon Innate Energy (basic-attack hits in battle mode) unless in creative.
+- `cfx_compat_epicfight:guard` guards through Epic Fight's native use-key path: it needs a weapon with guard capability and a valid action state, and only HOLD/TOGGLE-style bindings keep guarding (a PRESS binding is a single use tap). It never appears in the vanilla controls screen.
 - While target-locked, direct/smooth-direct look is dropped (EF's camera stays on the target) — matching EF's own mouse handler.
 - No guide HUD entries: ControlFlex 0.9.x no longer reads `guides/mods/`.

@@ -14,6 +14,9 @@
   "mod_versions": [
     {
       "version": "",
+      "cfxActions": [
+        "cfx_compat_epicfight:guard"
+      ],
       "inGameKeys": {
         "channels": ["keyMapping", "eventBus"],
         "key.epicfight.switch_mode": {},

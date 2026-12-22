@@ -15,6 +15,7 @@ Epic Fight 1.19.2 (19.5.26) has no controller-mod API: `ControllEngine` reads Fo
 ## Features
 
 - **All Epic Fight 1.19.2 actions mappable to controller** — Attack, Dodge, Switch Mode, Weapon Innate Skill, Mobility Skill, Lock On, Skill Editor and the weapon-innate-skill tooltip.
+- **Dedicated Guard action** — `cfx_compat_epicfight:guard` (a ControlFlex-native action under the Epic Fight card) guards with any gamepad button, independently of the Use button; Epic Fight 1.19.2 has no usable `key.epicfight.guard` binding.
 - **Battle mode state sync** — pushes `epicfight:battle_mode` to ControlFlex so `playerState` conditions in compat configs (e.g. suppressing actions while wielding a weapon in battle mode) work.
 - **Camera turn takeover** — turning-locked actions rotate Epic Fight's render camera; target lock keeps the camera on the target, matching Epic Fight's own mouse handling.
 - **Plug-and-play compat config** — SHA-1-aligned into `config/controlflex/compat/mods/` on every launch; leftover `epicfight_keys.json` is cleaned up.
@@ -59,3 +60,4 @@ Gamepad → ControlFlex (action binding + DualInput movement)
 - Make sure ControlFlex detects your controller before entering a world.
 - Weapon Innate Skill is routed through the `keyMapping` channel only and driven by the bridge on the press edge (no left-mouse Forge event broadcast, so it no longer races with Attack or other mods). The skill still needs Weapon Innate Energy from basic-attack hits in battle mode (ignored in creative).
 - Bind Mobility Skill to the **same button as Jump**: tap to jump, hold to use the mobility skill.
+- Guard: bind `cfx_compat_epicfight:guard` (Epic Fight card → global action lists) to any gamepad button in HOLD or TOGGLE mode. While active, the bridge holds vanilla Use, so Epic Fight's normal `GuardSkill` path runs — hold a guard-capable weapon (sword / greatsword / tachi / longsword / axe …) and be in a valid action state.

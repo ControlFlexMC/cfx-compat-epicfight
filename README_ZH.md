@@ -48,6 +48,7 @@ Epic Fight 1.19.2（19.5.26）没有 controller-mod SPI。它的 `ControllEngine
 
 - **机动技能**（`key.epicfight.mover_skill`，默认空格）：与**跳跃绑同一手柄键** — 点按跳跃，长按触发机动技能。
 - **武器固有技能**（`key.epicfight.weapon_innate_skill`）：绑定任意手柄键（推荐 HOLD 模式）—— 按下即发起武器固有技能请求（可蓄力技能按住蓄力、松手释放）。EF 的战斗模式能量规则仍然生效：生存模式下需要靠普攻命中积攒武器固有能量（创造模式无视）。
+- **格挡**（`cfx_compat_epicfight:guard`，ControlFlex 原生动作，列在 Epic Fight 卡片下）：绑定任意手柄键（HOLD；TOGGLE 可切换保持）即可独立于「使用」键进行格挡。EF 1.19.2 从未注册 `key.epicfight.guard`，其 `guardPressed` 也是空实现；动作激活期间桥接层按住原版 `options.keyUse`，走 EF 原生的 `GuardSkill` 格挡链路。需手持带格挡能力的武器（剑/大剑/太刀/长刀/斧等）且不处于硬直状态。
 - **技能编辑**（`key.epicfight.skill_gui`）在游戏内可用；**配置键** 已隐藏（`ignoreKeys`）。
 - 不提供指南 HUD 清单：ControlFlex 0.9.x 忽略 `config/controlflex/guides/mods/`，并改用新的 `guideHud` 格式。
 

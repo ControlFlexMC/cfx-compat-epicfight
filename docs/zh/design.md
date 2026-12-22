@@ -30,6 +30,7 @@ ControlFlex 0.9.x 为动态模组按键提供 compat **派发通道**（compat J
 手柄 → ControlFlex 0.9.1
    ├─ inGameKeys（keyMapping + eventBus）──→ Epic Fight ControllEngine
    ├─ weapon_innate_skill（仅 keyMapping）→ EpicFightWeaponSkillBridge → sendExecuteRequest
+   ├─ cfx_compat_epicfight:guard（原生动作）→ EpicFightGuardBridge → 按住原版 keyUse → GuardSkill
    ├─ DualInput（player.input）────────────→ Epic Fight MovementInputUpdateEvent
    ├─ screenKeys（keyMapping）─────────────→ ItemTooltipEvent（武器固有技能提示）
    └─ ICameraLookConsumer
@@ -39,19 +40,22 @@ ControlFlex 0.9.x 为动态模组按键提供 compat **派发通道**（compat J
               └─ PASS_THROUGH  → ControlFlex 写玩家转向
 
 CfxEpicFightMod（ClientTickEvent.END）
-   → CfxEpicFightPlugin.getStateBridge().tick()
-        → EpicFightStateBridge → BattleModeTracker → IPlayerStateRegistry("epicfight:battle_mode")
+   ├─ CfxEpicFightPlugin.getStateBridge().tick()
+   │     → EpicFightStateBridge → BattleModeTracker → IPlayerStateRegistry("epicfight:battle_mode")
+   ├─ CfxEpicFightPlugin.getWeaponSkillBridge().tick()
+   └─ CfxEpicFightPlugin.getGuardBridge().tick()
 ```
 
 ## 组件职责
 
 ### CfxEpicFightMod — Forge 入口
 
-仅客户端的 `@Mod`。注册到 Forge 事件总线，在 `ClientTickEvent.Phase.END` 调 `CfxEpicFightPlugin.getStateBridge().tick()`。
+仅客户端的 `@Mod`。注册到 Forge 事件总线，在 `ClientTickEvent.Phase.END` 依次调插件的状态桥、武器技能桥与格挡桥 tick。
 
 ### CfxEpicFightPlugin — ControlFlex SPI 插件
 
 - `onInstallCompatConfigs` → 将打包的 `epicfight.json` 按 SHA-1 对齐到 `config/controlflex/compat/mods/`（仅在字节不同或缺失时写入），并删除遗留的 `epicfight_keys.json`；不触碰 `compat/user/`。
+- `onRegisterActions` → 注册 ControlFlex 原生动作 `cfx_compat_epicfight:guard`（仅游戏内层，不设默认绑定；compat 配置的 `cfxActions` 将其归属到 Epic Fight 卡片）。
 - `cameraLookConsumer()` → 返回 `EpicFightCameraBridge::tryConsumeCameraTurn`。
 - `onControlFlexReady` → 校验 API ≥ `0.9.2.5`（编译依赖 0.9.3），初始化状态桥并记录当前 `battle_mode`。
 - 不覆写 `onInstallGuideAssets`：ControlFlex 0.9.x 忽略 `config/controlflex/guides/mods/`，旧指南 JSON 格式（`categories`/`trigger`）已废弃。
@@ -63,6 +67,14 @@ SHA-1 计算、字节差异门控、遗留文件删除，不依赖 Minecraft 即
 ### EpicFightStateBridge + BattleModeTracker
 
 每客户端 tick 查询 `EpicFightCapabilities.getEntityPatch(player, LocalPlayerPatch.class).isBattleMode()`，仅变化时通过 `IPlayerStateRegistry.setState` 推送 `epicfight:battle_mode`（首次观测必推，含 `false`）。注册表暂不可用时下 tick 重试。
+
+### EpicFightGuardBridge + GuardUseInjection
+
+EF 1.19.2 没有可用的格挡按键：`EpicFightKeyMappings.GUARD` 存在但 `registerKeys` 从未注册它，`ControllEngine.guardPressed` 是空实现；格挡实际由原版使用键触发（`GuardSkill` 监听来自 `PlayerInteractEvent.RightClickItem` 的 `CLIENT_ITEM_USE_EVENT`/`SERVER_ITEM_USE_EVENT`，通过 `startUsingItem(MAIN_HAND)` 进入格挡）。
+
+桥接层不伪造 `KeyMapping`，而是暴露 ControlFlex 原生动作 `cfx_compat_epicfight:guard`。动作激活且环境安全（`player != null`、`level != null`、`screen == null`）时，`EpicFightGuardBridge` 通过 `KeyMapping.set(key, true)` 按住 `options.keyUse`，原版 `Minecraft.handleKeybinds()` 随即走 `startUseItem()` → `GuardSkill` 开始格挡；动作结束（或打开界面）时释放该键，除非 ControlFlex 自己的内置 `use` 动作仍在按住（此时所有权交给它）。
+
+`GuardUseInjection` 是 MC 无关的所有权状态机：输出 `PRESS`/`RELEASE`/`NONE`；外部已按住时只借用不接管；自己按住期间被清掉会重新按下；释放时绝不打断其它仍按着的外部持有者。有单测。
 
 ### EpicFightWeaponSkillBridge + WeaponSkillPressController + ControllEngineMixin
 
@@ -99,7 +111,8 @@ EF 19.5.26 默认把 `WEAPON_INNATE_SKILL` 与 `ATTACK` 绑在同一键（鼠标
 |---|---|---|
 | `inGameKeys.channels` | `["keyMapping", "eventBus"]` | 其余动作需要（EF `ControllEngine` 的 `InputEvent` 触发 + `isDown`/`consumeClick`） |
 | `inGameKeys["key.epicfight.weapon_innate_skill"]` | `{ "channels": ["keyMapping"] }` | 不广播共享左键 Forge 事件；由桥接层直接驱动该技能 |
-| `inGameKeys` | `switch_mode`、`attack`、`dodge`、`weapon_innate_skill`、`mover_skill`、`lock_on`、`skill_gui` | 19.5.26 全部可操作按键（`guard` 未注册；`lock_on_shift_*` 仅 20.x 有） |
+| `inGameKeys` | `switch_mode`、`attack`、`dodge`、`weapon_innate_skill`、`mover_skill`、`lock_on`、`skill_gui` | 19.5.26 全部可操作按键（`guard` 从未注册，故格挡改用原生动作 `cfx_compat_epicfight:guard`；`lock_on_shift_*` 仅 20.x 有） |
+| `cfxActions` | `cfx_compat_epicfight:guard` | 将原生格挡动作归属到 Epic Fight 卡片（仅归属，动作本身仍可见于所有全局列表） |
 | `screenKeys.channels` | `["keyMapping"]` | 提示判断在 GUI 内读取 `KeyMapping.isDown()` |
 | `screenKeys` | `show_tooltip` | `ItemTooltipEvent` 只在界面/浮层打开时触发 |
 | `ignoreKeys` | `config` | 无默认绑定的配置键 |
@@ -122,5 +135,6 @@ EF 19.5.26 默认把 `WEAPON_INNATE_SKILL` 与 `ATTACK` 绑在同一键（鼠标
 
 - `mover_skill` 需与 ControlFlex 内置 Jump 共用同一手柄键，才能复现 EF 的点按跳跃 / 长按机动技能。
 - `weapon_innate_skill` 由桥接层在按下沿触发并按 EF 语义重试；仍需 EF 的武器固有能量（战斗模式下普攻命中积攒，创造模式无视）。
+- `cfx_compat_epicfight:guard` 走 EF 原生使用键链路：需手持带格挡能力的武器且处于可执行状态，只有 HOLD/TOGGLE 类绑定能持续格挡（PRESS 绑定只是一次使用点击）；该动作不会出现在原版按键设置中。
 - 锁敌期间直连/平滑直连视角被丢弃（EF 相机锁定目标），与 EF 自己的鼠标处理一致。
 - 不提供指南 HUD 条目：ControlFlex 0.9.x 不再读取 `guides/mods/`。

@@ -1,8 +1,12 @@
 package com.ifels.cfx.epicfight;
 
+import com.ifels.controlflex.api.ActionLayer;
+import com.ifels.controlflex.api.ActionRegistration;
 import com.ifels.controlflex.api.ControlFlexApi;
+import com.ifels.controlflex.api.IActionRegistrar;
 import com.ifels.controlflex.api.ICameraLookConsumer;
 import com.ifels.controlflex.api.ICompatAssetInstaller;
+import com.ifels.controlflex.api.IControlFlexAction;
 import com.ifels.controlflex.api.IControlFlexPlugin;
 import com.ifels.controlflex.api.IPlayerStateRegistry;
 import net.minecraft.client.Minecraft;
@@ -30,6 +34,8 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
 
     private final EpicFightStateBridge stateBridge = new EpicFightStateBridge();
     private final EpicFightWeaponSkillBridge weaponSkillBridge = new EpicFightWeaponSkillBridge();
+    private final EpicFightGuardBridge guardBridge = new EpicFightGuardBridge();
+    private IControlFlexAction guardAction;
 
     public static CfxEpicFightPlugin getInstance() {
         return instance;
@@ -84,6 +90,27 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
         }
     }
 
+    /**
+     * Registers the native ControlFlex guard action (in-game only, no default
+     * binding, no group scope so it stays visible in the global action lists).
+     * ControlFlex attributes it to the Epic Fight card through the bundled
+     * compat config's {@code cfxActions}.
+     */
+    @Override
+    public void onRegisterActions(IActionRegistrar registrar) {
+        if (!requireApiVersion(MIN_API_VERSION)) {
+            LOGGER.warn("[cfx-compat-epicfight] ControlFlex API {}+ required for the guard action, found: {} — not registered",
+                    MIN_API_VERSION, ControlFlexApi.getApiVersion());
+            return;
+        }
+        guardAction = registrar.register(
+                ActionRegistration.builder(EpicFightGuardBridge.ACTION_ID)
+                        .nameKey(EpicFightGuardBridge.NAME_KEY)
+                        .layer(ActionLayer.IN_GAME)
+                        .build());
+        LOGGER.info("[cfx-compat-epicfight] Registered ControlFlex action {}", EpicFightGuardBridge.ACTION_ID);
+    }
+
     @Override
     public void onControlFlexReady() {
         if (!requireApiVersion(MIN_API_VERSION)) {
@@ -113,6 +140,15 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
 
     public EpicFightWeaponSkillBridge getWeaponSkillBridge() {
         return weaponSkillBridge;
+    }
+
+    public EpicFightGuardBridge getGuardBridge() {
+        return guardBridge;
+    }
+
+    /** Handle of the registered {@code cfx_compat_epicfight:guard} action, or null if unregistered. */
+    public IControlFlexAction getGuardAction() {
+        return guardAction;
     }
 
     private static Path resolveModsDir() {

@@ -48,6 +48,7 @@ Drop the mod JAR into `mods/` next to ControlFlex and Epic Fight. On every launc
 
 - **Mover Skill** (`key.epicfight.mover_skill`, default Space): bind it to the **same gamepad button as Jump** — tap to jump, hold to trigger the mobility skill.
 - **Weapon Innate Skill** (`key.epicfight.weapon_innate_skill`): bind it to any gamepad button (HOLD mode recommended) — pressing it requests the weapon's innate skill (chargeable skills charge while held and release on button-up). Epic Fight's battle-mode energy rules still apply: in survival it needs Weapon Innate Energy built by landing basic attacks (ignored in creative).
+- **Guard** (`cfx_compat_epicfight:guard`, a ControlFlex-native action listed on the Epic Fight card): bind it to any gamepad button (HOLD, or TOGGLE to latch) to guard independently of the Use button. Epic Fight 1.19.2 never registers `key.epicfight.guard` and its `guardPressed` handler is an empty stub; while the action is active the bridge holds vanilla `options.keyUse`, so Epic Fight's normal `GuardSkill` chain runs. Hold a weapon with guard capability (sword / greatsword / tachi / longsword / axe …) and not be in a locked action state.
 - **Skill Editor** (`key.epicfight.skill_gui`) is exposed in-game; **Config** is hidden (`ignoreKeys`).
 - No guide HUD list is shipped: ControlFlex 0.9.x ignores `config/controlflex/guides/mods/` and uses the new `guideHud` format.
 

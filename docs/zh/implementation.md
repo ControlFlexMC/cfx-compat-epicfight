@@ -21,6 +21,7 @@
   "config_version": "1.0.0",
   "mod_versions": [{
     "version": "",
+    "cfxActions": ["cfx_compat_epicfight:guard"],
     "inGameKeys": {
       "channels": ["keyMapping", "eventBus"],
       "key.epicfight.switch_mode": {},
@@ -51,6 +52,7 @@
 | `mover_skill` | 同上（默认 `InputEvent.Key` SPACE） | `moverKeyPressed` → `moverPressToggle`，在 `inputTick` 中读原版 `options.keyJump.isDown()` 结算 |
 | `skill_gui` | `keyMapping`（`clickCount++`） | `ControllEngine.tick()` 中的 `EpicFightKeyMappings.SKILL_EDIT.consumeClick()` |
 | `show_tooltip` | `screenKeys` → `keyMapping` | `RenderEngine.itemTooltip` → `controllEngine.isKeyDown(WEAPON_INNATE_SKILL_TOOLTIP)` |
+| `cfx_compat_epicfight:guard` | ControlFlex 原生动作（非 `KeyMapping`；在 `onRegisterActions` 注册，经 `cfxActions` 归属卡片） | `EpicFightGuardBridge` 按住原版 `options.keyUse` → `GuardSkill`（`startUsingItem` / `HURT_EVENT_PRE` 格挡） |
 
 要点：
 
@@ -88,6 +90,22 @@ controller.onAttemptResult(event.isExecutable(), event.isCanceled());
 - 不可执行（能量为空、动作动画中、冷却）：重试 8 tick；期间变为可执行则只发一次请求并停止重试。
 - 物理键鼠：ControlFlex 动作未激活 → 桥接不动作、Mixin 放行 → EF 原生行为（含 GLFW 原始鼠标按住判定）不变。
 - 在 EF 按键设置里改绑 `weapon_innate_skill` 后也正常：桥接层不依赖键位驱动技能，且独立键不再被攻击路径清状态，Mixin 可不介入。
+
+## 格挡动作（`cfx_compat_epicfight:guard`）
+
+EF 19.5.26 从不注册 `key.epicfight.guard`（`registerKeys` 里 `event.register(GUARD)` 被注释），`ControllEngine.guardPressed` 也是空实现，因此没有可绑定的 EF 格挡按键。格挡本身由原版使用键驱动：`GuardSkill.onInitiate` 监听 `CLIENT_ITEM_USE_EVENT` / `SERVER_ITEM_USE_EVENT`（由 `PlayerInteractEvent.RightClickItem` 触发），检查可格挡武器与可执行状态后调用 `startUsingItem(MAIN_HAND)`；`HURT_EVENT_PRE` 里在 `isUsingItem()` 时完成格挡。
+
+因此桥接层注册的是 ControlFlex 原生动作而非 `KeyMapping`：
+
+- `CfxEpicFightPlugin.onRegisterActions` → `ActionRegistration.builder("cfx_compat_epicfight:guard").nameKey("key.cfx_compat_epicfight.guard").layer(ActionLayer.IN_GAME).build()` —— 不设默认绑定、不设 `groupModId`，由玩家自行绑定，并在所有全局列表中可见。显示名翻译：`assets/cfx_compat_epicfight/lang/{en_us,zh_cn}.json`。
+- `epicfight.json` → `"cfxActions": ["cfx_compat_epicfight:guard"]` 把该动作归属到 Epic Fight 卡片。
+- `EpicFightGuardBridge.tick()`（每客户端 tick，`ClientTickEvent.END`）读取句柄 `isActive()` 并驱动 `GuardUseInjection`：
+  - 动作激活、无界面、玩家/世界存在且 `options.keyUse` 未按下 → `KeyMapping.set(keyUse.getKey(), true)`（`PRESS`，归本桥所有）；
+  - 动作结束或打开界面 → `KeyMapping.set(..., false)`（`RELEASE`），除非 ControlFlex 内置 `use` 动作此刻仍激活；
+  - 键本来就被外部按住 → 只借用不接管；若外部中途松开而格挡仍按住 → 接管按下。
+- 其余交给原版链路：`Minecraft.handleKeybinds()` 看到 `keyUse.isDown()` → `startUseItem()` → `RightClickItem` → `GuardSkill.startUsingItem`；松开 `keyUse` 后原版调用 `releaseUsingItem`。
+
+测试：`GuardUseInjectionTest` 覆盖上述所有权状态机。
 
 ## 状态桥
 
@@ -130,4 +148,4 @@ Action action = CameraTurnDecision.decide(
 - 依赖：`compileOnly com.github.ControlFlexMC:control-flex-api:0.9.3`（JitPack）、`compileOnly curse.maven:epicfight-405076:5593321`（19.5.26，CurseMaven 重映射为命名映射）、JUnit 5。
 - Mixin 配置 `cfx-compat-epicfight.mixins.json`（client 列表：`ControllEngineMixin`）+ 注解处理器 `org.spongepowered:mixin:0.8.5:processor`；所有注入目标均为 `remap = false` 的 EF 类且 MC 类名在 Forge SRG 下稳定，因此生成的 refmap 为空。jar manifest 声明 `MixinConfigs`。
 - `tools/build-forge.sh [--release] [--clean]`：设置 `MC_1_19_2_FORGE_PATH` 时部署到该实例；`--release` 时复制到 `RELEASE_DEPLOY_PATH`。
-- 测试：`CompatConfigInstallerTest`、`CameraTurnDecisionTest`、`BattleModeTrackerTest`、`WeaponSkillPressControllerTest`（全部 MC 无关；依赖游戏的逻辑留在胶水与 Mixin 类）。
+- 测试：`CompatConfigInstallerTest`、`CameraTurnDecisionTest`、`BattleModeTrackerTest`、`WeaponSkillPressControllerTest`、`GuardUseInjectionTest`（全部 MC 无关；依赖游戏的逻辑留在胶水与 Mixin 类）。

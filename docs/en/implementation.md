@@ -21,6 +21,7 @@
   "config_version": "1.0.0",
   "mod_versions": [{
     "version": "",
+    "cfxActions": ["cfx_compat_epicfight:guard"],
     "inGameKeys": {
       "channels": ["keyMapping", "eventBus"],
       "key.epicfight.switch_mode": {},
@@ -51,6 +52,7 @@ How each key reaches Epic Fight 19.5.26:
 | `mover_skill` | same (default `InputEvent.Key` SPACE) | `moverKeyPressed` → `moverPressToggle`, resolved in `inputTick` using vanilla `options.keyJump.isDown()` |
 | `skill_gui` | `keyMapping` (`clickCount++`) | `EpicFightKeyMappings.SKILL_EDIT.consumeClick()` in `ControllEngine.tick()` |
 | `show_tooltip` | `screenKeys` → `keyMapping` | `RenderEngine.itemTooltip` → `controllEngine.isKeyDown(WEAPON_INNATE_SKILL_TOOLTIP)` |
+| `cfx_compat_epicfight:guard` | native ControlFlex action (not a `KeyMapping`; registered in `onRegisterActions`, attributed via `cfxActions`) | `EpicFightGuardBridge` holds vanilla `options.keyUse` → `GuardSkill` (`startUsingItem` / guard on `HURT_EVENT_PRE`) |
 
 Notes:
 
@@ -88,6 +90,22 @@ Behavior:
 - Not executable (energy empty, during another animation, cooldown): retries for 8 ticks; if it becomes executable the request is sent once and retries stop.
 - Physical mouse/keyboard: ControlFlex action inactive → bridge does nothing, mixin falls through → Epic Fight's native behavior (including raw GLFW mouse hold) is unchanged.
 - Rebinding `weapon_innate_skill` in Epic Fight's controls also works: the bridge drives the skill independent of the key, and the mixin can be inactive (key-mapping down state is no longer cleared by the attack path for a distinct key).
+
+## Guard Action (`cfx_compat_epicfight:guard`)
+
+Epic Fight 19.5.26 never registers `key.epicfight.guard` (`registerKeys` leaves `event.register(GUARD)` commented out) and `ControllEngine.guardPressed` is an empty stub, so there is no Epic Fight key action to bind. Guarding itself is driven by the vanilla use key: `GuardSkill.onInitiate` listens to `CLIENT_ITEM_USE_EVENT` / `SERVER_ITEM_USE_EVENT` (triggered by `PlayerInteractEvent.RightClickItem`), checks guard-capable weapon + executable state, and calls `startUsingItem(MAIN_HAND)`; `HURT_EVENT_PRE` then guards while `isUsingItem()`.
+
+The bridge therefore registers a native ControlFlex action instead of a `KeyMapping`:
+
+- `CfxEpicFightPlugin.onRegisterActions` → `ActionRegistration.builder("cfx_compat_epicfight:guard").nameKey("key.cfx_compat_epicfight.guard").layer(ActionLayer.IN_GAME).build()` — no default binding, no `groupModId`, so the player binds it and it stays visible in every global list. Name translations: `assets/cfx_compat_epicfight/lang/{en_us,zh_cn}.json`.
+- `epicfight.json` → `"cfxActions": ["cfx_compat_epicfight:guard"]` attributes the action to the Epic Fight card.
+- `EpicFightGuardBridge.tick()` (per client tick, `ClientTickEvent.END`) reads the handle's `isActive()` and drives `GuardUseInjection`:
+  - action active, no screen, player/world present, `options.keyUse` up → `KeyMapping.set(keyUse.getKey(), true)` (`PRESS`, key now owned);
+  - action ends or a screen opens → `KeyMapping.set(..., false)` (`RELEASE`) unless ControlFlex's built-in `use` action is active;
+  - external holder already pressed the key → borrow without owning; if it lets go mid-hold → take ownership.
+- The vanilla chain then does the rest: `Minecraft.handleKeybinds()` sees `keyUse.isDown()` → `startUseItem()` → `RightClickItem` → `GuardSkill.startUsingItem`; releasing `keyUse` makes vanilla call `releaseUsingItem`.
+
+Tests: `GuardUseInjectionTest` covers the ownership state machine.
 
 ## State Bridge
 
@@ -130,4 +148,4 @@ When turning stops being locked, EF's `RenderEngine.correctCamera` unlocks and w
 - Dependencies: `compileOnly com.github.ControlFlexMC:control-flex-api:0.9.3` (JitPack), `compileOnly curse.maven:epicfight-405076:5593321` (19.5.26, CurseMaven remapped to named), JUnit 5 for tests.
 - Mixin config `cfx-compat-epicfight.mixins.json` (client list: `ControllEngineMixin`) + annotation processor `org.spongepowered:mixin:0.8.5:processor`; generated refmap is empty because all injectors target Epic Fight with `remap = false` and MC class names are stable under Forge SRG. `MixinConfigs` is declared in the jar manifest.
 - `tools/build-forge.sh [--release] [--clean]`: deploys to `MC_1_19_2_FORGE_PATH` when set, copies release artifact to `RELEASE_DEPLOY_PATH` with `--release`.
-- Tests: `CompatConfigInstallerTest`, `CameraTurnDecisionTest`, `BattleModeTrackerTest`, `WeaponSkillPressControllerTest` (all Minecraft-free; production logic that needs the game lives in the glue and mixin classes).
+- Tests: `CompatConfigInstallerTest`, `CameraTurnDecisionTest`, `BattleModeTrackerTest`, `WeaponSkillPressControllerTest`, `GuardUseInjectionTest` (all Minecraft-free; production logic that needs the game lives in the glue and mixin classes).
