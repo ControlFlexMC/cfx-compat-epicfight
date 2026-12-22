@@ -29,6 +29,7 @@ Two capabilities still need code:
 ```
 Gamepad → ControlFlex 0.9.1
    ├─ inGameKeys (keyMapping + eventBus) ──→ Epic Fight ControllEngine
+   ├─ weapon_innate_skill (keyMapping only) → EpicFightWeaponSkillBridge → sendExecuteRequest
    ├─ DualInput (player.input) ────────────→ Epic Fight MovementInputUpdateEvent
    ├─ screenKeys (keyMapping) ─────────────→ ItemTooltipEvent (weapon innate skill tooltip)
    └─ ICameraLookConsumer
@@ -63,18 +64,20 @@ SHA-1 computation, byte-diff overwrite gate, legacy file deletion. Unit-tested w
 
 Queries `EpicFightCapabilities.getEntityPatch(player, LocalPlayerPatch.class).isBattleMode()` once per client tick and pushes `epicfight:battle_mode` via `IPlayerStateRegistry.setState` only when changed (first observation always pushes, including `false`). Retries while the registry is unavailable.
 
-### EpicFightWeaponSkillSupport + WeaponSkillDispatch + ControllEngineMixin
+### EpicFightWeaponSkillBridge + WeaponSkillPressController + ControllEngineMixin
 
-Epic Fight 19.5.26 binds `WEAPON_INNATE_SKILL` and `ATTACK` to the same key (mouse button 0) by default. On a press of that shared key, `ControllEngine.attackKeyPressed` calls `KeyMapping.set(MOUSE 0, false)` (wiping the down state ControlFlex just set on `WEAPON_INNATE_SKILL`) and hold detection then relies on `GLFW.glfwGetMouseButton` — which is false for a gamepad. Result: gamepad presses of the action degrade into EF's tap path.
+Epic Fight 19.5.26 binds `WEAPON_INNATE_SKILL` and `ATTACK` to the same key (mouse button 0) by default. Routing the ControlFlex action through `eventBus` broadcast a left-mouse Forge event: `ControllEngine.attackKeyPressed` ran too (wiping the down state of every mapping on MOUSE 0 and racing `weaponInnatePressToggle` with the action handler, order depending on `KeyMapping.resetMapping()`'s HashMap ordering), and other left-mouse listeners reacted as well. The symptom was tap-to-attack / mining-branch interference and unreliable hold casts.
 
-Fix (physical mouse/keyboard untouched — every hook is gated on ControlFlex reporting `epicfight:key.epicfight.weapon_innate_skill` active):
+The compat config now routes `key.epicfight.weapon_innate_skill` through `keyMapping` **only** — no `eventBus`, so no left-mouse Forge event is broadcast for that action and Epic Fight's shared-key `attackKeyPressed` never runs for it. The bridge drives the skill itself:
 
-| Hook | Effect |
+| Component | Responsibility |
 |---|---|
-| `ControllEngine.isKeyDown(KeyMapping)` HEAD | returns `true` for `WEAPON_INNATE_SKILL` while ControlFlex holds the action (covers hold/charge release detection) |
-| `ControllEngine.weaponInnateSkillKeyPressed` HEAD | cancels the shared-key no-op, clears `weaponInnatePressToggle`, and runs Epic Fight's own distinct-key body: `sendExecuteRequest(WEAPON_INNATE)` + `reserveKey` retry when `shouldReserverKey()` |
+| `EpicFightWeaponSkillBridge` | Per client tick polls `IActionStateProvider.isGameActionActive("epicfight:key.epicfight.weapon_innate_skill")`; on the press edge calls Epic Fight's own `SkillContainer.sendExecuteRequest(patch, controllEngine)` (Epic Fight's dedicated-key path) and mirrors the 8-tick reserve retry when the request is not executable yet. Skips spectators and an already-charging weapon innate skill. |
+| `WeaponSkillPressController` | Minecraft-free state machine: rising-edge detection, battle-mode gate, retry budget (1 press attempt + 8 reserve ticks), cleared on executable/canceled, reset when the player/world is unavailable. Unit-tested. |
+| `ControllEngineMixin` (single `@Inject` on `isKeyDown`) | While ControlFlex reports the action held and Epic Fight still uses its shared default key, reports `isKeyDown(WEAPON_INNATE_SKILL)` as true so charging persists and releases on button-up even if a concurrent action clears the shared KeyMapping down flag. |
+| `EpicFightWeaponSkillSupport` | Shared read-only predicates (`isSharedDefaultKey`, `isControlFlexActionActive`, `isHeldByControlFlex`). |
 
-`WeaponSkillDispatch.shouldIntercept(sharedKey, actionPressed, controlFlexActionActive)` is the pure decision (unit-tested). If the player rebinds `weapon_innate_skill` in Epic Fight's controls to a distinct key, `sharedKey` is false and the mixin falls through to Epic Fight's native path.
+Physical mouse/keyboard is unaffected: with the ControlFlex action inactive the bridge does nothing and Epic Fight's native mouse path (including its GLFW hold check) runs as-is. In survival the skill still consumes Epic Fight's Weapon Innate Energy built from basic-attack hits; creative bypasses the resource check.
 
 ### EpicFightCameraBridge + CameraTurnDecision
 
@@ -94,12 +97,13 @@ For `ROTATE_CAMERA`, `effectivePitch(pitch, invertYMouse)` applies vanilla's Y-i
 
 | Section | Entries | Rationale |
 |---|---|---|
-| `inGameKeys.channels` | `["keyMapping", "eventBus"]` | Needed by EF `ControllEngine` (`InputEvent` triggers + `isDown`/`consumeClick`) |
+| `inGameKeys.channels` | `["keyMapping", "eventBus"]` | Needed by EF `ControllEngine` (`InputEvent` triggers + `isDown`/`consumeClick`) for most actions |
+| `inGameKeys["key.epicfight.weapon_innate_skill"]` | `{ "channels": ["keyMapping"] }` | Avoids broadcasting the shared left-mouse Forge event; the bridge drives this skill directly |
 | `inGameKeys` | `switch_mode`, `attack`, `dodge`, `weapon_innate_skill`, `mover_skill`, `lock_on`, `skill_gui` | All operable 19.5.26 keys (`guard` is not registered; `lock_on_shift_*` are 20.x-only) |
 | `screenKeys.channels` | `["keyMapping"]` | Tooltip check reads `KeyMapping.isDown()` inside GUI screens |
 | `screenKeys` | `show_tooltip` | `ItemTooltipEvent` only fires while a screen/overlay is open |
 | `ignoreKeys` | `config` | Unbound configuration key |
-| `tips` | `weapon_innate_skill`, `mover_skill` | Dedicated trigger for the innate skill / shared Jump button for the mobility skill |
+| `tips` | `weapon_innate_skill`, `mover_skill` | Dedicated trigger + Weapon Innate Energy note / shared Jump button for the mobility skill |
 | `dependencies` | `cfx_compat_epicfight` | Config stays inactive without this bridge |
 
 `mod_versions[0].version = ""` matches any installed Epic Fight version; the mod's `mods.toml` enforces `[19.5,)`.
@@ -117,6 +121,6 @@ For `ROTATE_CAMERA`, `effectivePitch(pitch, invertYMouse)` applies vanilla's Y-i
 ## Known Limits
 
 - `mover_skill` needs to share its gamepad button with ControlFlex's built-in Jump to reproduce EF's tap-jump / hold-mobility behavior.
-- `weapon_innate_skill` is fixed for gamepad only while Epic Fight keeps its default shared binding; after a manual rebind to a distinct key the mixin falls through to Epic Fight's native path.
+- `weapon_innate_skill` is driven by the bridge on press + retry; it still requires Epic Fight's Weapon Innate Energy (basic-attack hits in battle mode) unless in creative.
 - While target-locked, direct/smooth-direct look is dropped (EF's camera stays on the target) — matching EF's own mouse handler.
 - No guide HUD entries: ControlFlex 0.9.x no longer reads `guides/mods/`.

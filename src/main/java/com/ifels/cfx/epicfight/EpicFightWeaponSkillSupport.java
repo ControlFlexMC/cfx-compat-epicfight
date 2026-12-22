@@ -6,8 +6,15 @@ import net.minecraft.client.KeyMapping;
 import yesman.epicfight.client.input.EpicFightKeyMappings;
 
 /**
- * Runtime glue between ControlFlex action state and Epic Fight
- * {@code ControllEngine} (called from {@code ControllEngineMixin}).
+ * Shared helpers for the Weapon Innate Skill bridge/Mixin.
+ *
+ * <p>The compat config routes {@code key.epicfight.weapon_innate_skill} through
+ * the {@code keyMapping} channel only: no Forge mouse-button event is
+ * broadcast, so Epic Fight's shared-left-button {@code attackKeyPressed} path
+ * and other mods no longer react to the button. {@link EpicFightWeaponSkillBridge}
+ * issues the execution request for the press; this helper keeps the held state
+ * visible to Epic Fight's charge-release check even if another action clears the
+ * shared mouse-button down state.</p>
  */
 public final class EpicFightWeaponSkillSupport {
 
@@ -27,12 +34,6 @@ public final class EpicFightWeaponSkillSupport {
         }
         IActionStateProvider provider = ControlFlexApi.getActionStateProvider();
         return provider != null && provider.isGameActionActive(WEAPON_INNATE_ACTION_ID);
-    }
-
-    /** Should this press event be handled with Epic Fight's dedicated-key branch? */
-    public static boolean shouldInterceptPress(int action) {
-        return WeaponSkillDispatch.shouldIntercept(
-                isSharedDefaultKey(), action == 1, isControlFlexActionActive());
     }
 
     /** Treat the ControlFlex-held action as "key down" for the whole hold window. */

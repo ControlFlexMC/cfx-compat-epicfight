@@ -32,7 +32,7 @@ Controller hardware
       → cfx-compat-epicfight
 ```
 
-No Mixin is needed for input routing. One small Mixin on Epic Fight's `ControllEngine` only fixes Weapon Innate Skill: Epic Fight 1.19.2 binds it to the same mouse button as Attack, wipes that key's down state on press, and then polls the raw GLFW mouse button for hold detection — impossible for a gamepad. While the ControlFlex action is held, the hook reports the key as down and routes the press through Epic Fight's own dedicated-key branch (immediate execution request; physical mouse/keyboard is untouched).
+No Mixin is needed for input routing. `key.epicfight.weapon_innate_skill` is routed through the `keyMapping` channel **only** (no `eventBus`), so pressing its gamepad button never broadcasts the shared left-mouse Forge event that would also trigger Attack or other mods. A per-tick bridge polls the ControlFlex action, issues Epic Fight's dedicated execution request (`sendExecuteRequest`) on the press edge and mirrors Epic Fight's 8-tick reserve retry; one tiny Mixin on `ControllEngine.isKeyDown` keeps the held state visible during charging even if another action sharing mouse button 0 clears that KeyMapping's down flag. Physical mouse/keyboard (ControlFlex action inactive) is untouched.
 
 ## Requirements
 
@@ -47,7 +47,7 @@ Drop the mod JAR into `mods/` next to ControlFlex and Epic Fight. On every launc
 ## Binding Tips
 
 - **Mover Skill** (`key.epicfight.mover_skill`, default Space): bind it to the **same gamepad button as Jump** — tap to jump, hold to trigger the mobility skill.
-- **Weapon Innate Skill** (`key.epicfight.weapon_innate_skill`): bind it to any gamepad button (HOLD mode recommended) — pressing it immediately requests the weapon's innate skill (chargeable skills charge while held and release on button-up). No need to share a button with Attack or rebind Epic Fight's key.
+- **Weapon Innate Skill** (`key.epicfight.weapon_innate_skill`): bind it to any gamepad button (HOLD mode recommended) — pressing it requests the weapon's innate skill (chargeable skills charge while held and release on button-up). Epic Fight's battle-mode energy rules still apply: in survival it needs Weapon Innate Energy built by landing basic attacks (ignored in creative).
 - **Skill Editor** (`key.epicfight.skill_gui`) is exposed in-game; **Config** is hidden (`ignoreKeys`).
 - No guide HUD list is shipped: ControlFlex 0.9.x ignores `config/controlflex/guides/mods/` and uses the new `guideHud` format.
 

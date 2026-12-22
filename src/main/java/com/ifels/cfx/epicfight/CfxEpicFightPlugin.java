@@ -29,6 +29,7 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
     private static CfxEpicFightPlugin instance;
 
     private final EpicFightStateBridge stateBridge = new EpicFightStateBridge();
+    private final EpicFightWeaponSkillBridge weaponSkillBridge = new EpicFightWeaponSkillBridge();
 
     public static CfxEpicFightPlugin getInstance() {
         return instance;
@@ -85,18 +86,18 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
 
     @Override
     public void onControlFlexReady() {
-        instance = this;
-
         if (!requireApiVersion(MIN_API_VERSION)) {
-            LOGGER.warn("[cfx-compat-epicfight] ControlFlex API {}+ required, found: {} — state bridge disabled",
+            LOGGER.warn("[cfx-compat-epicfight] ControlFlex API {}+ required, found: {} — bridges disabled",
                     MIN_API_VERSION, ControlFlexApi.getApiVersion());
             return;
         }
         if (!ControlFlexApi.isAvailable()) {
-            LOGGER.warn("[cfx-compat-epicfight] ControlFlex API not available — state bridge disabled");
+            LOGGER.warn("[cfx-compat-epicfight] ControlFlex API not available — bridges disabled");
             return;
         }
 
+        // Ticks (and ControlFlex lookups) stay off until the API is verified.
+        instance = this;
         stateBridge.initialize();
 
         IPlayerStateRegistry registry = ControlFlexApi.getPlayerStateRegistry();
@@ -108,6 +109,10 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
 
     public EpicFightStateBridge getStateBridge() {
         return stateBridge;
+    }
+
+    public EpicFightWeaponSkillBridge getWeaponSkillBridge() {
+        return weaponSkillBridge;
     }
 
     private static Path resolveModsDir() {

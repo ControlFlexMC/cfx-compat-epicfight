@@ -19,7 +19,7 @@
         "key.epicfight.switch_mode": {},
         "key.epicfight.attack": {},
         "key.epicfight.dodge": {},
-        "key.epicfight.weapon_innate_skill": {},
+        "key.epicfight.weapon_innate_skill": { "channels": ["keyMapping"] },
         "key.epicfight.mover_skill": {},
         "key.epicfight.lock_on": {},
         "key.epicfight.skill_gui": {}
@@ -35,8 +35,8 @@
         {
           "key": "key.epicfight.weapon_innate_skill",
           "text": {
-            "en_us": "Bind to any gamepad button to trigger the weapon's innate skill (hold to charge). No need to share a button with Attack",
-            "zh_cn": "绑定任意手柄键即可触发武器固有技能（可蓄力技能按住蓄力）；无需与攻击共用按键"
+            "en_us": "Bind to any gamepad button (hold to charge). Needs Weapon Innate Energy from basic-attack hits in battle mode (ignored in creative)",
+            "zh_cn": "绑定任意手柄键即可触发（可蓄力技能按住蓄力）。需在战斗模式下用普攻命中积攒武器固有能量（创造模式无视）"
           }
         },
         {

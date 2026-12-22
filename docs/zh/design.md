@@ -29,6 +29,7 @@ ControlFlex 0.9.x 为动态模组按键提供 compat **派发通道**（compat J
 ```
 手柄 → ControlFlex 0.9.1
    ├─ inGameKeys（keyMapping + eventBus）──→ Epic Fight ControllEngine
+   ├─ weapon_innate_skill（仅 keyMapping）→ EpicFightWeaponSkillBridge → sendExecuteRequest
    ├─ DualInput（player.input）────────────→ Epic Fight MovementInputUpdateEvent
    ├─ screenKeys（keyMapping）─────────────→ ItemTooltipEvent（武器固有技能提示）
    └─ ICameraLookConsumer
@@ -63,18 +64,20 @@ SHA-1 计算、字节差异门控、遗留文件删除，不依赖 Minecraft 即
 
 每客户端 tick 查询 `EpicFightCapabilities.getEntityPatch(player, LocalPlayerPatch.class).isBattleMode()`，仅变化时通过 `IPlayerStateRegistry.setState` 推送 `epicfight:battle_mode`（首次观测必推，含 `false`）。注册表暂不可用时下 tick 重试。
 
-### EpicFightWeaponSkillSupport + WeaponSkillDispatch + ControllEngineMixin
+### EpicFightWeaponSkillBridge + WeaponSkillPressController + ControllEngineMixin
 
-EF 19.5.26 默认把 `WEAPON_INNATE_SKILL` 与 `ATTACK` 绑在同一键（鼠标键 0）。按下后 `ControllEngine.attackKeyPressed` 会执行 `KeyMapping.set(MOUSE 0, false)`，把 ControlFlex 刚给 `WEAPON_INNATE_SKILL` 置上的按下状态清掉；随后的长按判定依赖 `GLFW.glfwGetMouseButton` —— 对手柄恒为 false。结果手柄按该动作会退化成轻攻击逻辑。
+EF 19.5.26 默认把 `WEAPON_INNATE_SKILL` 与 `ATTACK` 绑在同一键（鼠标键 0）。此前让该动作走 `eventBus` 会广播左键 Forge 事件：`ControllEngine.attackKeyPressed` 也会被执行（它用 `KeyMapping.set(MOUSE 0, false)` 清掉所有 MOUSE 0 映射的按下状态，并与动作处理竞争 `weaponInnatePressToggle`，顺序还受 `KeyMapping.resetMapping()` 的 HashMap 顺序影响），同时其它监听左键的模组也会响应。表现为误入轻攻击/挖掘分支、长按施放不稳定。
 
-修复（键鼠原生物理输入完全不受影响 —— 所有钩子都以 ControlFlex 报告 `epicfight:key.epicfight.weapon_innate_skill` 激活为前提）：
+现在 compat 配置里 `key.epicfight.weapon_innate_skill` **只走 `keyMapping` 通道**（取消 `eventBus`）：不再广播左键 Forge 事件，EF 的共享键 `attackKeyPressed` 不会因此执行。桥接层自己驱动技能：
 
-| 钩子 | 效果 |
+| 组件 | 职责 |
 |---|---|
-| `ControllEngine.isKeyDown(KeyMapping)` HEAD | ControlFlex 按住动作期间对 `WEAPON_INNATE_SKILL` 返回 `true`（覆盖长按/蓄力松手判定） |
-| `ControllEngine.weaponInnateSkillKeyPressed` HEAD | 取消共享键空操作、清除 `weaponInnatePressToggle`，改走 EF 自己的独立键分支：`sendExecuteRequest(WEAPON_INNATE)` + `shouldReserverKey()` 时 `reserveKey` 重试 |
+| `EpicFightWeaponSkillBridge` | 每客户端 tick 轮询 `IActionStateProvider.isGameActionActive("epicfight:key.epicfight.weapon_innate_skill")`；按下沿调用 EF 自己的 `SkillContainer.sendExecuteRequest(patch, controllEngine)`（即 EF 独立键分支），不可执行时按 EF 的 reserve 语义重试 8 tick。跳过旁观者与已在蓄力该技能的情况。 |
+| `WeaponSkillPressController` | MC 无关状态机：上升沿检测、战斗模式门控、重试预算（首次尝试 + 8 tick 重试），可执行/取消则清零，玩家/世界不可用时 `reset()`。有单测。 |
+| `ControllEngineMixin`（仅一个 `isKeyDown` 的 `@Inject`） | ControlFlex 报告动作按住且 EF 仍为共享默认键时，让 `isKeyDown(WEAPON_INNATE_SKILL)` 返回 true：即使共享 MOUSE 0 的按下状态被其它动作清掉，蓄力也能持续，松手走 EF 原蓄力分支释放。 |
+| `EpicFightWeaponSkillSupport` | 共享只读判定（`isSharedDefaultKey`、`isControlFlexActionActive`、`isHeldByControlFlex`）。 |
 
-`WeaponSkillDispatch.shouldIntercept(sharedKey, actionPressed, controlFlexActionActive)` 为纯判定（有单测）。若玩家在 EF 按键设置里把该键改绑到别的键，`sharedKey` 为 false，Mixin 直接放行给 EF 原生路径。
+物理键鼠不受影响：ControlFlex 动作未激活时桥接层不动作，EF 原生鼠标路径（含 GLFW 原始按键长按判定）照旧。生存模式仍消耗 EF 的武器固有能量（普攻命中积攒），创造模式绕过资源检查。
 
 ### EpicFightCameraBridge + CameraTurnDecision
 
@@ -94,12 +97,13 @@ EF 19.5.26 默认把 `WEAPON_INNATE_SKILL` 与 `ATTACK` 绑在同一键（鼠标
 
 | 段 | 内容 | 理由 |
 |---|---|---|
-| `inGameKeys.channels` | `["keyMapping", "eventBus"]` | EF `ControllEngine` 需要 `InputEvent` 触发 + `isDown`/`consumeClick` |
+| `inGameKeys.channels` | `["keyMapping", "eventBus"]` | 其余动作需要（EF `ControllEngine` 的 `InputEvent` 触发 + `isDown`/`consumeClick`） |
+| `inGameKeys["key.epicfight.weapon_innate_skill"]` | `{ "channels": ["keyMapping"] }` | 不广播共享左键 Forge 事件；由桥接层直接驱动该技能 |
 | `inGameKeys` | `switch_mode`、`attack`、`dodge`、`weapon_innate_skill`、`mover_skill`、`lock_on`、`skill_gui` | 19.5.26 全部可操作按键（`guard` 未注册；`lock_on_shift_*` 仅 20.x 有） |
 | `screenKeys.channels` | `["keyMapping"]` | 提示判断在 GUI 内读取 `KeyMapping.isDown()` |
 | `screenKeys` | `show_tooltip` | `ItemTooltipEvent` 只在界面/浮层打开时触发 |
 | `ignoreKeys` | `config` | 无默认绑定的配置键 |
-| `tips` | `weapon_innate_skill`、`mover_skill` | 独立键触发固有技能提示 / 与跳跃共用键的机动技能提示 |
+| `tips` | `weapon_innate_skill`、`mover_skill` | 独立触发 + 武器固有能量说明 / 与跳跃共用键的机动技能提示 |
 | `dependencies` | `cfx_compat_epicfight` | 未装本桥接模组时配置不激活 |
 
 `mod_versions[0].version = ""` 匹配任意已装 Epic Fight 版本；版本下限由本模组 `mods.toml` 的 `[19.5,)` 约束。
@@ -117,6 +121,6 @@ EF 19.5.26 默认把 `WEAPON_INNATE_SKILL` 与 `ATTACK` 绑在同一键（鼠标
 ## 已知限制
 
 - `mover_skill` 需与 ControlFlex 内置 Jump 共用同一手柄键，才能复现 EF 的点按跳跃 / 长按机动技能。
-- `weapon_innate_skill` 的修复仅在 EF 保持默认共享绑定时生效；玩家手动改绑到独立键后 Mixin 放行，由 EF 原生独立键路径处理。
+- `weapon_innate_skill` 由桥接层在按下沿触发并按 EF 语义重试；仍需 EF 的武器固有能量（战斗模式下普攻命中积攒，创造模式无视）。
 - 锁敌期间直连/平滑直连视角被丢弃（EF 相机锁定目标），与 EF 自己的鼠标处理一致。
 - 不提供指南 HUD 条目：ControlFlex 0.9.x 不再读取 `guides/mods/`。

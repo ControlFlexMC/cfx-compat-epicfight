@@ -57,5 +57,5 @@ Gamepad → ControlFlex (action binding + DualInput movement)
 
 - This mod is **client-side only** — it does not need to be installed on servers.
 - Make sure ControlFlex detects your controller before entering a world.
-- Weapon Innate Skill can be bound to any gamepad button (HOLD recommended): pressing triggers it directly, holding charges chargeable skills. No need to share a button with Attack or rebind Epic Fight's key.
+- Weapon Innate Skill is routed through the `keyMapping` channel only and driven by the bridge on the press edge (no left-mouse Forge event broadcast, so it no longer races with Attack or other mods). The skill still needs Weapon Innate Energy from basic-attack hits in battle mode (ignored in creative).
 - Bind Mobility Skill to the **same button as Jump**: tap to jump, hold to use the mobility skill.
