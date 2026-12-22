@@ -12,7 +12,7 @@ import org.apache.logging.log4j.Logger;
  * Drives Epic Fight's guard from the ControlFlex action
  * {@code cfx_compat_epicfight:guard} by injecting the vanilla use key.
  *
- * <p>Epic Fight 1.19.2 never registers a {@code key.epicfight.guard} key and
+ * <p>Epic Fight 1.18.2 never registers a {@code key.epicfight.guard} key and
  * its {@code guardPressed} handler is an empty stub; guarding is triggered by
  * the vanilla {@code options.keyUse} key (see {@link GuardUseInjection}). While
  * the registered guard action is active and no screen is open, this bridge

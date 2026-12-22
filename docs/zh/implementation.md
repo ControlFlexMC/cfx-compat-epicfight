@@ -42,7 +42,7 @@
 }
 ```
 
-各按键到达 Epic Fight 19.5.26 的路径：
+各按键到达 Epic Fight 18.5.26 的路径：
 
 | 按键 | ControlFlex 派发 | Epic Fight 处理 |
 |---|---|---|
@@ -56,7 +56,7 @@
 
 要点：
 
-- 必须带 `eventBus`：EF 1.19.2 的动作由 Forge 输入事件触发，不看 `KeyMapping` 轮询。
+- 必须带 `eventBus`：EF 1.18.2 的动作由 Forge 输入事件触发，不看 `KeyMapping` 轮询。
 - `mover_skill`：EF 比较按键与 `options.keyJump` 的绑定键；点按跳跃，按过 `longPressCount` 执行机动技能。与 ControlFlex 内置 Jump 绑同一手柄键即可让 `keyJump.isDown()` 在按住时为真。
 - `weapon_innate_skill` 默认绑鼠标键 0（与 `attack` 同键）。给它保留 `eventBus` 会广播左键 Forge 事件，从而同时触发 EF 共享键的 `attackKeyPressed` 以及其它监听左键的模组（TACZ、JEI 等）；单键通道覆盖去掉该广播，改由桥接层直接驱动（见下一节）。
 - 生存模式施放需要 EF 的武器固有能量（`Resource.WEAPON_INNATE_ENERGY`，`stack >= 1`，战斗模式下普攻命中积攒）才能通过 `canExecute`；创造模式绕过资源判定。
@@ -93,7 +93,7 @@ controller.onAttemptResult(event.isExecutable(), event.isCanceled());
 
 ## 格挡动作（`cfx_compat_epicfight:guard`）
 
-EF 19.5.26 从不注册 `key.epicfight.guard`（`registerKeys` 里 `event.register(GUARD)` 被注释），`ControllEngine.guardPressed` 也是空实现，因此没有可绑定的 EF 格挡按键。格挡本身由原版使用键驱动：`GuardSkill.onInitiate` 监听 `CLIENT_ITEM_USE_EVENT` / `SERVER_ITEM_USE_EVENT`（由 `PlayerInteractEvent.RightClickItem` 触发），检查可格挡武器与可执行状态后调用 `startUsingItem(MAIN_HAND)`；`HURT_EVENT_PRE` 里在 `isUsingItem()` 时完成格挡。
+EF 18.5.26 从不注册 `key.epicfight.guard`（`registerKeys` 未注册它），`ControllEngine.guardPressed` 也是空实现，因此没有可绑定的 EF 格挡按键。格挡本身由原版使用键驱动：`GuardSkill.onInitiate` 监听 `CLIENT_ITEM_USE_EVENT` / `SERVER_ITEM_USE_EVENT`（由 `PlayerInteractEvent.RightClickItem` 触发），检查可格挡武器与可执行状态后调用 `startUsingItem(MAIN_HAND)`；`HURT_EVENT_PRE` 里在 `isUsingItem()` 时完成格挡。
 
 因此桥接层注册的是 ControlFlex 原生动作而非 `KeyMapping`：
 
@@ -138,14 +138,14 @@ Action action = CameraTurnDecision.decide(
 | `DROP` | 返回 `true` 且不写任何值（锁敌时 EF 相机朝向目标） |
 | `ROTATE_CAMERA` | 调 `RenderEngine.rotateCameraByMouseInput(effectivePitch, yaw)` 后返回 `true` |
 
-参数顺序对齐 EF 的 `MixinMouseHandler`（`rotateCameraByMouseInput(xRotDelta, yRotDelta)`）：`yaw` 在后、pitch 在前。`effectivePitch` 在 `mc.options.invertYMouse().get()` 为真时取反 pitch —— EF 鼠标重定向收到的 pitch 已被原版取反，而 ControlFlex 的消费回调在其自身取反之前。
+参数顺序对齐 EF 的 `MixinMouseHandler`（`rotateCameraByMouseInput(xRotDelta, yRotDelta)`）：`yaw` 在后、pitch 在前。`effectivePitch` 在 `mc.options.invertYMouse` 为真时取反 pitch —— EF 鼠标重定向收到的 pitch 已被原版取反，而 ControlFlex 的消费回调在其自身取反之前。
 
 锁转向结束后由 EF 的 `RenderEngine.correctCamera` 解锁并把累计相机旋转写回玩家，桥接层无需额外动作。
 
 ## 构建
 
 - ModDevGradle `net.neoforged.moddev.legacyforge` 2.0.141、Gradle 8.8、Java 17 工具链；`gradlew` 自动探测本机 JDK 17（可用 `ORG_GRADLE_JAVA_HOME` 覆盖）。
-- 依赖：`compileOnly com.github.ControlFlexMC:control-flex-api:0.9.3`（JitPack）、`compileOnly curse.maven:epicfight-405076:5593321`（19.5.26，CurseMaven 重映射为命名映射）、JUnit 5。
+- 依赖：`compileOnly com.github.ControlFlexMC:control-flex-api:0.9.3`（JitPack）、`compileOnly curse.maven:epicfight-405076:5593312`（18.5.26，CurseMaven 重映射为命名映射）、JUnit 5。
 - Mixin 配置 `cfx-compat-epicfight.mixins.json`（client 列表：`ControllEngineMixin`）+ 注解处理器 `org.spongepowered:mixin:0.8.5:processor`；所有注入目标均为 `remap = false` 的 EF 类且 MC 类名在 Forge SRG 下稳定，因此生成的 refmap 为空。jar manifest 声明 `MixinConfigs`。
-- `tools/build-forge.sh [--release] [--clean]`：设置 `MC_1_19_2_FORGE_PATH` 时部署到该实例；`--release` 时复制到 `RELEASE_DEPLOY_PATH`。
+- `tools/build-forge.sh [--release] [--clean]`：设置 `MC_1_18_2_FORGE_PATH` 时部署到该实例；`--release` 时复制到 `RELEASE_DEPLOY_PATH`。
 - 测试：`CompatConfigInstallerTest`、`CameraTurnDecisionTest`、`BattleModeTrackerTest`、`WeaponSkillPressControllerTest`、`GuardUseInjectionTest`（全部 MC 无关；依赖游戏的逻辑留在胶水与 Mixin 类）。

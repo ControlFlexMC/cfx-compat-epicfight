@@ -45,9 +45,9 @@ repositories {
 
 dependencies {
     compileOnly "com.github.ControlFlexMC:control-flex-api:${cfx_api_version}"
-    // EpicFight 19.5.26 for Minecraft 1.19.2 Forge
-    // https://www.curseforge.com/minecraft/mc-mods/epic-fight-mod/files/5593321
-    compileOnly 'curse.maven:epicfight-405076:5593321'
+    // EpicFight 18.5.26 for Minecraft 1.18.2 Forge
+    // https://www.curseforge.com/minecraft/mc-mods/epic-fight-mod/files/5593312
+    compileOnly 'curse.maven:epicfight-405076:5593312'
 
     annotationProcessor "org.spongepowered:mixin:${mixin_processor_version}:processor"
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'

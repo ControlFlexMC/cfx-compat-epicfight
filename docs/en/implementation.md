@@ -42,7 +42,7 @@
 }
 ```
 
-How each key reaches Epic Fight 19.5.26:
+How each key reaches Epic Fight 18.5.26:
 
 | Key | ControlFlex dispatch | Epic Fight handler |
 |---|---|---|
@@ -56,7 +56,7 @@ How each key reaches Epic Fight 19.5.26:
 
 Notes:
 
-- `eventBus` is required: EF 1.19.2 triggers actions from Forge input events, not `KeyMapping` polling.
+- `eventBus` is required: EF 1.18.2 triggers actions from Forge input events, not `KeyMapping` polling.
 - `mover_skill`: EF compares the pressed key with `options.keyJump`'s bound key; tapping jumps, holding past `longPressCount` executes the mobility skill. Binding it to the same gamepad button as ControlFlex's built-in Jump makes `keyJump.isDown()` true while held.
 - `weapon_innate_skill` defaults to mouse button 0 (same key as `attack`). Keeping `eventBus` checked for it broadcasts a left-mouse Forge event that also invokes Epic Fight's shared-key `attackKeyPressed` and other left-mouse listeners (TACZ, JEI, …); the per-key channel override removes that broadcast and the bridge drives the skill directly (next section).
 - Survival requires Epic Fight's Weapon Innate Energy (`Resource.WEAPON_INNATE_ENERGY`, `stack >= 1`, built by landing basic attacks in battle mode) before `canExecute` succeeds; creative bypasses the resource predicate.
@@ -93,7 +93,7 @@ Behavior:
 
 ## Guard Action (`cfx_compat_epicfight:guard`)
 
-Epic Fight 19.5.26 never registers `key.epicfight.guard` (`registerKeys` leaves `event.register(GUARD)` commented out) and `ControllEngine.guardPressed` is an empty stub, so there is no Epic Fight key action to bind. Guarding itself is driven by the vanilla use key: `GuardSkill.onInitiate` listens to `CLIENT_ITEM_USE_EVENT` / `SERVER_ITEM_USE_EVENT` (triggered by `PlayerInteractEvent.RightClickItem`), checks guard-capable weapon + executable state, and calls `startUsingItem(MAIN_HAND)`; `HURT_EVENT_PRE` then guards while `isUsingItem()`.
+Epic Fight 18.5.26 never registers `key.epicfight.guard` (its `registerKeys` does not register it) and `ControllEngine.guardPressed` is an empty stub, so there is no Epic Fight key action to bind. Guarding itself is driven by the vanilla use key: `GuardSkill.onInitiate` listens to `CLIENT_ITEM_USE_EVENT` / `SERVER_ITEM_USE_EVENT` (triggered by `PlayerInteractEvent.RightClickItem`), checks guard-capable weapon + executable state, and calls `startUsingItem(MAIN_HAND)`; `HURT_EVENT_PRE` then guards while `isUsingItem()`.
 
 The bridge therefore registers a native ControlFlex action instead of a `KeyMapping`:
 
@@ -138,14 +138,14 @@ Action action = CameraTurnDecision.decide(
 | `DROP` | returns `true` without writing anything (target-locked: EF camera faces the target) |
 | `ROTATE_CAMERA` | `RenderEngine.rotateCameraByMouseInput(effectivePitch, yaw)` then returns `true` |
 
-Argument mapping matches EF's `MixinMouseHandler` redirect (`rotateCameraByMouseInput(xRotDelta, yRotDelta)`): `yaw` is passed second, pitch first. `effectivePitch` negates pitch when `mc.options.invertYMouse().get()` is true, because EF's mouse redirect receives pitch after vanilla's inversion while ControlFlex's consumer callback runs before its own inversion.
+Argument mapping matches EF's `MixinMouseHandler` redirect (`rotateCameraByMouseInput(xRotDelta, yRotDelta)`): `yaw` is passed second, pitch first. `effectivePitch` negates pitch when `mc.options.invertYMouse` is true, because EF's mouse redirect receives pitch after vanilla's inversion while ControlFlex's consumer callback runs before its own inversion.
 
 When turning stops being locked, EF's `RenderEngine.correctCamera` unlocks and writes the accumulated camera rotation back to the player — no action is needed from the bridge.
 
 ## Build
 
 - ModDevGradle `net.neoforged.moddev.legacyforge` 2.0.141, Gradle 8.8, Java 17 toolchain; `gradlew` auto-detects a local JDK 17 (override with `ORG_GRADLE_JAVA_HOME`).
-- Dependencies: `compileOnly com.github.ControlFlexMC:control-flex-api:0.9.3` (JitPack), `compileOnly curse.maven:epicfight-405076:5593321` (19.5.26, CurseMaven remapped to named), JUnit 5 for tests.
+- Dependencies: `compileOnly com.github.ControlFlexMC:control-flex-api:0.9.3` (JitPack), `compileOnly curse.maven:epicfight-405076:5593312` (18.5.26, CurseMaven remapped to named), JUnit 5 for tests.
 - Mixin config `cfx-compat-epicfight.mixins.json` (client list: `ControllEngineMixin`) + annotation processor `org.spongepowered:mixin:0.8.5:processor`; generated refmap is empty because all injectors target Epic Fight with `remap = false` and MC class names are stable under Forge SRG. `MixinConfigs` is declared in the jar manifest.
-- `tools/build-forge.sh [--release] [--clean]`: deploys to `MC_1_19_2_FORGE_PATH` when set, copies release artifact to `RELEASE_DEPLOY_PATH` with `--release`.
+- `tools/build-forge.sh [--release] [--clean]`: deploys to `MC_1_18_2_FORGE_PATH` when set, copies release artifact to `RELEASE_DEPLOY_PATH` with `--release`.
 - Tests: `CompatConfigInstallerTest`, `CameraTurnDecisionTest`, `BattleModeTrackerTest`, `WeaponSkillPressControllerTest`, `GuardUseInjectionTest` (all Minecraft-free; production logic that needs the game lives in the glue and mixin classes).

@@ -9,7 +9,7 @@ import yesman.epicfight.world.capabilities.EpicFightCapabilities;
 
 /**
  * Forwards ControlFlex's direct / smooth-direct camera turn to Epic Fight
- * 1.19.2 in the same cases where Epic Fight's {@code MixinMouseHandler}
+ * 1.18.2 in the same cases where Epic Fight's {@code MixinMouseHandler}
  * diverts the vanilla mouse turn:
  *
  * <ul>
@@ -57,8 +57,9 @@ public final class EpicFightCameraBridge {
                     if (renderEngine == null) {
                         return false;
                     }
+                    // MC 1.18.2 exposes invertYMouse as a plain boolean option field.
                     float effectivePitch = CameraTurnDecision.effectivePitch(
-                            pitch, mc.options.invertYMouse().get());
+                            pitch, mc.options.invertYMouse);
                     // EF's MixinMouseHandler passes (xRot delta, yRot delta).
                     renderEngine.rotateCameraByMouseInput(effectivePitch, yaw);
                     return true;

@@ -1,12 +1,12 @@
 # Control Flex × Epic Fight
 
-A compatibility bridge that brings controller support to Epic Fight 1.19.2 through ControlFlex.
+A compatibility bridge that brings controller support to Epic Fight 1.18.2 through ControlFlex.
 
 ---
 
 ## What This Does
 
-Epic Fight 1.19.2 (19.5.26) has no controller-mod API: `ControllEngine` reads Forge `InputEvent.Key` / `InputEvent.MouseButton` and `KeyMapping.isDown()` / `consumeClick()`, while movement comes from vanilla `LocalPlayer.input`. This bridge ships a compat config tuned for the 19.5.26 key set (enabling both the `keyMapping` and `eventBus` ControlFlex channels), pushes Epic Fight's battle mode to ControlFlex as player state, and forwards ControlFlex's camera turn to Epic Fight's render camera when an action locks turning or a target is locked.
+Epic Fight 1.18.2 (18.5.26) has no controller-mod API: `ControllEngine` reads Forge `InputEvent.Key` / `InputEvent.MouseButton` and `KeyMapping.isDown()` / `consumeClick()`, while movement comes from vanilla `LocalPlayer.input`. This bridge ships a compat config tuned for the 18.5.26 key set (enabling both the `keyMapping` and `eventBus` ControlFlex channels), pushes Epic Fight's battle mode to ControlFlex as player state, and forwards ControlFlex's camera turn to Epic Fight's render camera when an action locks turning or a target is locked.
 
 **The result:** Epic Fight combat actions, movement, skills and camera lock work with a gamepad through ControlFlex.
 
@@ -14,8 +14,8 @@ Epic Fight 1.19.2 (19.5.26) has no controller-mod API: `ControllEngine` reads Fo
 
 ## Features
 
-- **All Epic Fight 1.19.2 actions mappable to controller** — Attack, Dodge, Switch Mode, Weapon Innate Skill, Mobility Skill, Lock On, Skill Editor and the weapon-innate-skill tooltip.
-- **Dedicated Guard action** — `cfx_compat_epicfight:guard` (a ControlFlex-native action under the Epic Fight card) guards with any gamepad button, independently of the Use button; Epic Fight 1.19.2 has no usable `key.epicfight.guard` binding.
+- **All Epic Fight 1.18.2 actions mappable to controller** — Attack, Dodge, Switch Mode, Weapon Innate Skill, Mobility Skill, Lock On, Skill Editor and the weapon-innate-skill tooltip.
+- **Dedicated Guard action** — `cfx_compat_epicfight:guard` (a ControlFlex-native action under the Epic Fight card) guards with any gamepad button, independently of the Use button; Epic Fight 1.18.2 has no usable `key.epicfight.guard` binding.
 - **Battle mode state sync** — pushes `epicfight:battle_mode` to ControlFlex so `playerState` conditions in compat configs (e.g. suppressing actions while wielding a weapon in battle mode) work.
 - **Camera turn takeover** — turning-locked actions rotate Epic Fight's render camera; target lock keeps the camera on the target, matching Epic Fight's own mouse handling.
 - **Plug-and-play compat config** — SHA-1-aligned into `config/controlflex/compat/mods/` on every launch; leftover `epicfight_keys.json` is cleaned up.
@@ -27,9 +27,9 @@ Epic Fight 1.19.2 (19.5.26) has no controller-mod API: `ControllEngine` reads Fo
 
 | Mod | Version |
 |-----|---------|
-| Minecraft | 1.19.2 (Forge ≥ 43) |
+| Minecraft | 1.18.2 (Forge ≥ 40) |
 | [ControlFlex](https://www.curseforge.com/minecraft/mc-mods/controlflex) | ≥ 0.9.1 |
-| [Epic Fight](https://www.curseforge.com/minecraft/mc-mods/epic-fight-mod) | ≥ 19.5 (built against 19.5.26) |
+| [Epic Fight](https://www.curseforge.com/minecraft/mc-mods/epic-fight-mod) | ≥ 18.5 (built against 18.5.26) |
 
 ---
 
@@ -47,7 +47,7 @@ Gamepad → ControlFlex (action binding + DualInput movement)
                 ↓
          compat epicfight.json (keyMapping + eventBus + screenKeys)
                 ↓
-         Epic Fight 19.5.26 (ControllEngine: attacks, dodge, skills, lock-on)
+         Epic Fight 18.5.26 (ControllEngine: attacks, dodge, skills, lock-on)
                 ↕
          cfx-compat-epicfight (battle_mode state push + camera look consumer)
 ```

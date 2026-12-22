@@ -12,7 +12,7 @@ import yesman.epicfight.client.events.engine.ControllEngine;
  * Keeps Epic Fight's hold / charge-release check for the Weapon Innate Skill
  * working while a ControlFlex action drives it.
  *
- * <p>Epic Fight 19.5.26 binds {@code WEAPON_INNATE_SKILL} and {@code ATTACK} to
+ * <p>Epic Fight 18.5.26 binds {@code WEAPON_INNATE_SKILL} and {@code ATTACK} to
  * the same mouse button 0 by default. Its own {@code attackKeyPressed} clears
  * the down state of every {@code KeyMapping} on that key, so
  * {@code isKeyDown(WEAPON_INNATE_SKILL)} can turn false mid-hold when another

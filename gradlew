@@ -116,7 +116,7 @@ CLASSPATH=$APP_HOME/gradle/wrapper/gradle-wrapper.jar
 
 
 # ----------------------------------------------------------------------
-# Auto-detect JDK 17 for ControlFlex (MC 1.19.2).
+# Auto-detect JDK 17 for ControlFlex (MC 1.18.2).
 # Override: set ORG_GRADLE_JAVA_HOME before invoking gradlew, or comment
 # out this block to fall back to the system JAVA_HOME.
 # ----------------------------------------------------------------------

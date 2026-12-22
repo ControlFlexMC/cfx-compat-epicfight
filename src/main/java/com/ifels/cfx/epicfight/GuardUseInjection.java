@@ -4,7 +4,7 @@ package com.ifels.cfx.epicfight;
  * Ownership state machine for injecting the held use key while the ControlFlex
  * guard action ({@code cfx_compat_epicfight:guard}) is active.
  *
- * <p>Epic Fight 19.5.26 has no guard key binding ({@code key.epicfight.guard}
+ * <p>Epic Fight 18.5.26 has no guard key binding ({@code key.epicfight.guard}
  * is never registered, and {@code guardPressed} is an empty stub). Guarding is
  * driven by the vanilla use key instead: holding {@code options.keyUse} makes
  * {@code Minecraft.handleKeybinds()} call {@code startUseItem()}, Forge fires

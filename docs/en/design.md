@@ -2,17 +2,17 @@
 
 ## Problem
 
-Epic Fight 1.19.2 (`19.5.26`) has **no controller-mod abstraction**: there is no `IEpicFightControllerMod`, `ControllerBinding`, `PlayerInputState` or `EpicFightInputAction`. Its client input lives in `ControllEngine`:
+Epic Fight 1.18.2 (`18.5.26`) has **no controller-mod abstraction**: there is no `IEpicFightControllerMod`, `ControllerBinding`, `PlayerInputState` or `EpicFightInputAction`. Its client input lives in `ControllEngine`:
 
 - combat keys arrive through Forge `InputEvent.Key` / `InputEvent.MouseButton` and are routed via `KeyMappingLookup` to per-key handlers;
 - held state and one-shot keys use `KeyMapping.isDown()` and `KeyMapping.consumeClick()`;
 - movement reads vanilla `LocalPlayer.input` (`MovementInputUpdateEvent`).
 
-So the 1.20.1 approach (register a controller mod, overwrite `controllerBinding()`, feed `PlayerInputState`) has no hook on 1.19.2 and was removed.
+So the 1.20.1 approach (register a controller mod, overwrite `controllerBinding()`, feed `PlayerInputState`) has no hook on 1.18.2 and was removed.
 
-ControlFlex 0.9.x exposes compat **dispatch channels** per dynamic mod key (`channels` in compat JSON): `keyMapping` writes `KeyMapping` down state + `clickCount`, `eventBus` posts Forge `InputEvent.Key` / `InputEvent.MouseButton.Pre`. Together they match every read point of Epic Fight 1.19.2:
+ControlFlex 0.9.x exposes compat **dispatch channels** per dynamic mod key (`channels` in compat JSON): `keyMapping` writes `KeyMapping` down state + `clickCount`, `eventBus` posts Forge `InputEvent.Key` / `InputEvent.MouseButton.Pre`. Together they match every read point of Epic Fight 1.18.2:
 
-| Channel | ControlFlex action | Epic Fight 1.19.2 read point |
+| Channel | ControlFlex action | Epic Fight 1.18.2 read point |
 |---|---|---|
 | `keyMapping` | `KeyMapping` down + `clickCount++` | `ControllEngine.isKeyDown()`, `consumeClick()` |
 | `eventBus` | `ForgeHooksClient.onKeyInput` / `InputEvent.MouseButton.Pre` | `ControllEngine` `mouseEvent` / `keyboardEvent` |
@@ -21,7 +21,7 @@ Movement needs no bridge: ControlFlex installs its `DualInput` as `LocalPlayer.i
 
 Two capabilities still need code:
 
-- **Battle mode state**: `ChangePlayerModeEvent` does not exist in 19.5.26; mode flips directly through `PlayerPatch.toBattleMode/toMiningMode` (commands, auto-switch, packets). ControlFlex's `playerState` conditions need the bridge to push `epicfight:battle_mode`.
+- **Battle mode state**: `ChangePlayerModeEvent` does not exist in 18.5.26; mode flips directly through `PlayerPatch.toBattleMode/toMiningMode` (commands, auto-switch, packets). ControlFlex's `playerState` conditions need the bridge to push `epicfight:battle_mode`.
 - **Camera turn takeover**: `MixinMouseHandler` redirects `LocalPlayer.turn(yRot, xRot)` — when `turningLocked()` it calls `RenderEngine.rotateCameraByMouseInput(xRotDelta, yRotDelta)`; when target-locked it drops the turn. ControlFlex's direct / smooth-direct look writes player yaw/pitch directly, bypassing that redirect. An `ICameraLookConsumer` reproduces the same decision.
 
 ## Architecture
@@ -70,7 +70,7 @@ Queries `EpicFightCapabilities.getEntityPatch(player, LocalPlayerPatch.class).is
 
 ### EpicFightGuardBridge + GuardUseInjection
 
-Epic Fight 1.19.2 has no usable guard key: `EpicFightKeyMappings.GUARD` exists but `registerKeys` never registers it, `ControllEngine.guardPressed` is an empty stub, and guarding is actually triggered by the vanilla use key (`GuardSkill` listens to `CLIENT_ITEM_USE_EVENT`/`SERVER_ITEM_USE_EVENT` from `PlayerInteractEvent.RightClickItem` and calls `startUsingItem(MAIN_HAND)`).
+Epic Fight 1.18.2 has no usable guard key: `EpicFightKeyMappings.GUARD` exists but `registerKeys` never registers it, `ControllEngine.guardPressed` is an empty stub, and guarding is actually triggered by the vanilla use key (`GuardSkill` listens to `CLIENT_ITEM_USE_EVENT`/`SERVER_ITEM_USE_EVENT` from `PlayerInteractEvent.RightClickItem` and calls `startUsingItem(MAIN_HAND)`).
 
 The bridge exposes a ControlFlex-native action `cfx_compat_epicfight:guard` instead of a fake `KeyMapping`. While the action is active and safe (`player != null`, `level != null`, `screen == null`), `EpicFightGuardBridge` holds `options.keyUse` down via `KeyMapping.set(key, true)`; vanilla `Minecraft.handleKeybinds()` then runs `startUseItem()` → `GuardSkill` starts guarding. When the action ends (or a screen opens), it releases the key unless ControlFlex's own built-in `use` action is still active, in which case ownership is handed to it.
 
@@ -78,7 +78,7 @@ The bridge exposes a ControlFlex-native action `cfx_compat_epicfight:guard` inst
 
 ### EpicFightWeaponSkillBridge + WeaponSkillPressController + ControllEngineMixin
 
-Epic Fight 19.5.26 binds `WEAPON_INNATE_SKILL` and `ATTACK` to the same key (mouse button 0) by default. Routing the ControlFlex action through `eventBus` broadcast a left-mouse Forge event: `ControllEngine.attackKeyPressed` ran too (wiping the down state of every mapping on MOUSE 0 and racing `weaponInnatePressToggle` with the action handler, order depending on `KeyMapping.resetMapping()`'s HashMap ordering), and other left-mouse listeners reacted as well. The symptom was tap-to-attack / mining-branch interference and unreliable hold casts.
+Epic Fight 18.5.26 binds `WEAPON_INNATE_SKILL` and `ATTACK` to the same key (mouse button 0) by default. Routing the ControlFlex action through `eventBus` broadcast a left-mouse Forge event: `ControllEngine.attackKeyPressed` ran too (wiping the down state of every mapping on MOUSE 0 and racing `weaponInnatePressToggle` with the action handler, order depending on `KeyMapping.resetMapping()`'s HashMap ordering), and other left-mouse listeners reacted as well. The symptom was tap-to-attack / mining-branch interference and unreliable hold casts.
 
 The compat config now routes `key.epicfight.weapon_innate_skill` through `keyMapping` **only** — no `eventBus`, so no left-mouse Forge event is broadcast for that action and Epic Fight's shared-key `attackKeyPressed` never runs for it. The bridge drives the skill itself:
 
@@ -105,13 +105,13 @@ Physical mouse/keyboard is unaffected: with the ControlFlex action inactive the 
 
 For `ROTATE_CAMERA`, `effectivePitch(pitch, invertYMouse)` applies vanilla's Y-inversion (which EF's mouse path has already applied before its redirect) and calls `RenderEngine.rotateCameraByMouseInput(pitch, yaw)`. Any exception falls back to `false` so ControlFlex keeps its normal path.
 
-## Compat JSON (`epicfight.json`, EF 19.5.26)
+## Compat JSON (`epicfight.json`, EF 18.5.26)
 
 | Section | Entries | Rationale |
 |---|---|---|
 | `inGameKeys.channels` | `["keyMapping", "eventBus"]` | Needed by EF `ControllEngine` (`InputEvent` triggers + `isDown`/`consumeClick`) for most actions |
 | `inGameKeys["key.epicfight.weapon_innate_skill"]` | `{ "channels": ["keyMapping"] }` | Avoids broadcasting the shared left-mouse Forge event; the bridge drives this skill directly |
-| `inGameKeys` | `switch_mode`, `attack`, `dodge`, `weapon_innate_skill`, `mover_skill`, `lock_on`, `skill_gui` | All operable 19.5.26 keys (`guard` is never registered, so guard is exposed as the native `cfx_compat_epicfight:guard` action; `lock_on_shift_*` are 20.x-only) |
+| `inGameKeys` | `switch_mode`, `attack`, `dodge`, `weapon_innate_skill`, `mover_skill`, `lock_on`, `skill_gui` | All operable 18.5.26 keys (`guard` is never registered, so guard is exposed as the native `cfx_compat_epicfight:guard` action; `lock_on_shift_*` are 20.x-only) |
 | `cfxActions` | `cfx_compat_epicfight:guard` | Attributes the native guard action to the Epic Fight card (attribution only; it stays in every global list) |
 | `screenKeys.channels` | `["keyMapping"]` | Tooltip check reads `KeyMapping.isDown()` inside GUI screens |
 | `screenKeys` | `show_tooltip` | `ItemTooltipEvent` only fires while a screen/overlay is open |
@@ -119,17 +119,17 @@ For `ROTATE_CAMERA`, `effectivePitch(pitch, invertYMouse)` applies vanilla's Y-i
 | `tips` | `weapon_innate_skill`, `mover_skill` | Dedicated trigger + Weapon Innate Energy note / shared Jump button for the mobility skill |
 | `dependencies` | `cfx_compat_epicfight` | Config stays inactive without this bridge |
 
-`mod_versions[0].version = ""` matches any installed Epic Fight version; the mod's `mods.toml` enforces `[19.5,)`.
+`mod_versions[0].version = ""` matches any installed Epic Fight version; the mod's `mods.toml` enforces `[18.5,)`.
 
 ## Dependencies & Versioning
 
 | Item | Value |
 |---|---|
-| MC / Forge | 1.19.2 / 43.5.2 (`forge_version_range=[43,)`, `loader_version_range=[43,)`) |
+| MC / Forge | 1.18.2 / 40.3.12 (`forge_version_range=[40.0.0,)`, `loader_version_range=[40,)`) |
 | ControlFlex runtime / API | ≥ 0.9.1 / compile `com.github.ControlFlexMC:control-flex-api:0.9.3`; runtime API floor `0.9.2.5` |
-| Epic Fight | ≥ 19.5 / compile `curse.maven:epicfight-405076:5593321` (19.5.26) |
-| mod_version | 0.9.1 (artifact `cfx-compat-epicfight-0.9.1[.build]-mc1.19.2-forge.jar`) |
-| `pack_format` | 9 |
+| Epic Fight | ≥ 18.5 / compile `curse.maven:epicfight-405076:5593312` (18.5.26) |
+| mod_version | 0.8.8 (artifact `cfx-compat-epicfight-0.8.8[.build]-mc1.18.2-forge.jar`) |
+| `pack_format` | 8 |
 
 ## Known Limits
 

@@ -34,6 +34,6 @@ side="CLIENT"
 [[dependencies.${mod_id}]]
 modId="epicfight"
 mandatory=true
-versionRange="[19.5,)"
+versionRange="[18.5,)"
 ordering="AFTER"
 side="CLIENT"

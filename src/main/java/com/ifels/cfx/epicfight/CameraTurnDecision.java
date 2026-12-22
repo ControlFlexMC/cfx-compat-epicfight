@@ -1,10 +1,10 @@
 package com.ifels.cfx.epicfight;
 
 /**
- * Pure decision logic mirroring Epic Fight 1.19.2's {@code MixinMouseHandler}
+ * Pure decision logic mirroring Epic Fight 1.18.2's {@code MixinMouseHandler}
  * redirect on {@code LocalPlayer.turn(yRot, xRot)}.
  *
- * <p>In EF 19.5.26 the redirect reads:
+ * <p>In EF 18.5.26 the redirect reads:
  * <pre>
  * if (!turningLocked || ridingJumpable) {
  *     if (!targetLockedOn) player.turn(d2, d3);   // else: drop the turn

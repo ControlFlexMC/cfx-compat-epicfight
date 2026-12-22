@@ -13,7 +13,7 @@ import yesman.epicfight.world.capabilities.EpicFightCapabilities;
  * Pushes Epic Fight's battle/vanilla mode to ControlFlex as player state
  * {@code epicfight:battle_mode}.
  *
- * <p>Epic Fight 1.19.2 has no mode-change Forge event (mode is flipped directly
+ * <p>Epic Fight 1.18.2 has no mode-change Forge event (mode is flipped directly
  * through {@code PlayerPatch.toBattleMode/toMiningMode} and synced by packets),
  * so the mode is polled once per client tick and pushed only on change.</p>
  */

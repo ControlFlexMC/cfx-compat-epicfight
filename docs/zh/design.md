@@ -2,17 +2,17 @@
 
 ## 问题
 
-Epic Fight 1.19.2（`19.5.26`）**没有控制器模组抽象**：不存在 `IEpicFightControllerMod`、`ControllerBinding`、`PlayerInputState`、`EpicFightInputAction`。它的客户端输入都在 `ControllEngine`：
+Epic Fight 1.18.2（`18.5.26`）**没有控制器模组抽象**：不存在 `IEpicFightControllerMod`、`ControllerBinding`、`PlayerInputState`、`EpicFightInputAction`。它的客户端输入都在 `ControllEngine`：
 
 - 战斗按键来自 Forge `InputEvent.Key` / `InputEvent.MouseButton`，经 `KeyMappingLookup` 路由到各按键处理函数；
 - 按住状态与一次性按键读取 `KeyMapping.isDown()` 与 `KeyMapping.consumeClick()`；
 - 移动读原版 `LocalPlayer.input`（`MovementInputUpdateEvent`）。
 
-因此 1.20.1 的做法（注册 controller mod、`@Overwrite controllerBinding()`、提供 `PlayerInputState`）在 1.19.2 上没有任何挂点，已整体移除。
+因此 1.20.1 的做法（注册 controller mod、`@Overwrite controllerBinding()`、提供 `PlayerInputState`）在 1.18.2 上没有任何挂点，已整体移除。
 
-ControlFlex 0.9.x 为动态模组按键提供 compat **派发通道**（compat JSON 的 `channels`）：`keyMapping` 写 `KeyMapping` 按下状态与 `clickCount`，`eventBus` 投递 Forge `InputEvent.Key` / `InputEvent.MouseButton.Pre`。两者合起来恰好覆盖 Epic Fight 1.19.2 的读取点：
+ControlFlex 0.9.x 为动态模组按键提供 compat **派发通道**（compat JSON 的 `channels`）：`keyMapping` 写 `KeyMapping` 按下状态与 `clickCount`，`eventBus` 投递 Forge `InputEvent.Key` / `InputEvent.MouseButton.Pre`。两者合起来恰好覆盖 Epic Fight 1.18.2 的读取点：
 
-| 通道 | ControlFlex 行为 | Epic Fight 1.19.2 读取点 |
+| 通道 | ControlFlex 行为 | Epic Fight 1.18.2 读取点 |
 |---|---|---|
 | `keyMapping` | `KeyMapping` 置 down + `clickCount++` | `ControllEngine.isKeyDown()`、`consumeClick()` |
 | `eventBus` | `ForgeHooksClient.onKeyInput` / `InputEvent.MouseButton.Pre` | `ControllEngine` 的 `mouseEvent` / `keyboardEvent` |
@@ -21,7 +21,7 @@ ControlFlex 0.9.x 为动态模组按键提供 compat **派发通道**（compat J
 
 还有两项能力需要代码：
 
-- **战斗模式状态**：19.5.26 没有 `ChangePlayerModeEvent`，模式由 `PlayerPatch.toBattleMode/toMiningMode` 直接翻转（指令、自动切换、网络包）。ControlFlex 的 `playerState` 条件需要桥接模组推送 `epicfight:battle_mode`。
+- **战斗模式状态**：18.5.26 没有 `ChangePlayerModeEvent`，模式由 `PlayerPatch.toBattleMode/toMiningMode` 直接翻转（指令、自动切换、网络包）。ControlFlex 的 `playerState` 条件需要桥接模组推送 `epicfight:battle_mode`。
 - **相机转向接管**：`MixinMouseHandler` 重定向 `LocalPlayer.turn(yRot, xRot)` — `turningLocked()` 时调用 `RenderEngine.rotateCameraByMouseInput(xRotDelta, yRotDelta)`；锁敌时丢弃转向。ControlFlex 的直连/平滑直连视角直接写玩家 yaw/pitch，绕过了该重定向。桥接模组用 `ICameraLookConsumer` 复刻同一判定。
 
 ## 架构
@@ -70,7 +70,7 @@ SHA-1 计算、字节差异门控、遗留文件删除，不依赖 Minecraft 即
 
 ### EpicFightGuardBridge + GuardUseInjection
 
-EF 1.19.2 没有可用的格挡按键：`EpicFightKeyMappings.GUARD` 存在但 `registerKeys` 从未注册它，`ControllEngine.guardPressed` 是空实现；格挡实际由原版使用键触发（`GuardSkill` 监听来自 `PlayerInteractEvent.RightClickItem` 的 `CLIENT_ITEM_USE_EVENT`/`SERVER_ITEM_USE_EVENT`，通过 `startUsingItem(MAIN_HAND)` 进入格挡）。
+EF 1.18.2 没有可用的格挡按键：`EpicFightKeyMappings.GUARD` 存在但 `registerKeys` 从未注册它，`ControllEngine.guardPressed` 是空实现；格挡实际由原版使用键触发（`GuardSkill` 监听来自 `PlayerInteractEvent.RightClickItem` 的 `CLIENT_ITEM_USE_EVENT`/`SERVER_ITEM_USE_EVENT`，通过 `startUsingItem(MAIN_HAND)` 进入格挡）。
 
 桥接层不伪造 `KeyMapping`，而是暴露 ControlFlex 原生动作 `cfx_compat_epicfight:guard`。动作激活且环境安全（`player != null`、`level != null`、`screen == null`）时，`EpicFightGuardBridge` 通过 `KeyMapping.set(key, true)` 按住 `options.keyUse`，原版 `Minecraft.handleKeybinds()` 随即走 `startUseItem()` → `GuardSkill` 开始格挡；动作结束（或打开界面）时释放该键，除非 ControlFlex 自己的内置 `use` 动作仍在按住（此时所有权交给它）。
 
@@ -78,7 +78,7 @@ EF 1.19.2 没有可用的格挡按键：`EpicFightKeyMappings.GUARD` 存在但 `
 
 ### EpicFightWeaponSkillBridge + WeaponSkillPressController + ControllEngineMixin
 
-EF 19.5.26 默认把 `WEAPON_INNATE_SKILL` 与 `ATTACK` 绑在同一键（鼠标键 0）。此前让该动作走 `eventBus` 会广播左键 Forge 事件：`ControllEngine.attackKeyPressed` 也会被执行（它用 `KeyMapping.set(MOUSE 0, false)` 清掉所有 MOUSE 0 映射的按下状态，并与动作处理竞争 `weaponInnatePressToggle`，顺序还受 `KeyMapping.resetMapping()` 的 HashMap 顺序影响），同时其它监听左键的模组也会响应。表现为误入轻攻击/挖掘分支、长按施放不稳定。
+EF 18.5.26 默认把 `WEAPON_INNATE_SKILL` 与 `ATTACK` 绑在同一键（鼠标键 0）。此前让该动作走 `eventBus` 会广播左键 Forge 事件：`ControllEngine.attackKeyPressed` 也会被执行（它用 `KeyMapping.set(MOUSE 0, false)` 清掉所有 MOUSE 0 映射的按下状态，并与动作处理竞争 `weaponInnatePressToggle`，顺序还受 `KeyMapping.resetMapping()` 的 HashMap 顺序影响），同时其它监听左键的模组也会响应。表现为误入轻攻击/挖掘分支、长按施放不稳定。
 
 现在 compat 配置里 `key.epicfight.weapon_innate_skill` **只走 `keyMapping` 通道**（取消 `eventBus`）：不再广播左键 Forge 事件，EF 的共享键 `attackKeyPressed` 不会因此执行。桥接层自己驱动技能：
 
@@ -105,13 +105,13 @@ EF 19.5.26 默认把 `WEAPON_INNATE_SKILL` 与 `ATTACK` 绑在同一键（鼠标
 
 `ROTATE_CAMERA` 时先按 `invertYMouse` 取反 pitch（EF 的鼠标重定向拿到的已是原版取反后的 pitch，而 CF 的消费回调早于其自身取反），再调 `RenderEngine.rotateCameraByMouseInput(pitch, yaw)`。任何异常都返回 `false`，让 ControlFlex 走原路径。
 
-## Compat JSON（`epicfight.json`，EF 19.5.26）
+## Compat JSON（`epicfight.json`，EF 18.5.26）
 
 | 段 | 内容 | 理由 |
 |---|---|---|
 | `inGameKeys.channels` | `["keyMapping", "eventBus"]` | 其余动作需要（EF `ControllEngine` 的 `InputEvent` 触发 + `isDown`/`consumeClick`） |
 | `inGameKeys["key.epicfight.weapon_innate_skill"]` | `{ "channels": ["keyMapping"] }` | 不广播共享左键 Forge 事件；由桥接层直接驱动该技能 |
-| `inGameKeys` | `switch_mode`、`attack`、`dodge`、`weapon_innate_skill`、`mover_skill`、`lock_on`、`skill_gui` | 19.5.26 全部可操作按键（`guard` 从未注册，故格挡改用原生动作 `cfx_compat_epicfight:guard`；`lock_on_shift_*` 仅 20.x 有） |
+| `inGameKeys` | `switch_mode`、`attack`、`dodge`、`weapon_innate_skill`、`mover_skill`、`lock_on`、`skill_gui` | 18.5.26 全部可操作按键（`guard` 从未注册，故格挡改用原生动作 `cfx_compat_epicfight:guard`；`lock_on_shift_*` 仅 20.x 有） |
 | `cfxActions` | `cfx_compat_epicfight:guard` | 将原生格挡动作归属到 Epic Fight 卡片（仅归属，动作本身仍可见于所有全局列表） |
 | `screenKeys.channels` | `["keyMapping"]` | 提示判断在 GUI 内读取 `KeyMapping.isDown()` |
 | `screenKeys` | `show_tooltip` | `ItemTooltipEvent` 只在界面/浮层打开时触发 |
@@ -119,17 +119,17 @@ EF 19.5.26 默认把 `WEAPON_INNATE_SKILL` 与 `ATTACK` 绑在同一键（鼠标
 | `tips` | `weapon_innate_skill`、`mover_skill` | 独立触发 + 武器固有能量说明 / 与跳跃共用键的机动技能提示 |
 | `dependencies` | `cfx_compat_epicfight` | 未装本桥接模组时配置不激活 |
 
-`mod_versions[0].version = ""` 匹配任意已装 Epic Fight 版本；版本下限由本模组 `mods.toml` 的 `[19.5,)` 约束。
+`mod_versions[0].version = ""` 匹配任意已装 Epic Fight 版本；版本下限由本模组 `mods.toml` 的 `[18.5,)` 约束。
 
 ## 依赖与版本口径
 
 | 项 | 值 |
 |---|---|
-| MC / Forge | 1.19.2 / 43.5.2（`forge_version_range=[43,)`，`loader_version_range=[43,)`） |
+| MC / Forge | 1.18.2 / 40.3.12（`forge_version_range=[40.0.0,)`，`loader_version_range=[40,)`） |
 | ControlFlex 运行时 / API | ≥ 0.9.1 / 编译 `com.github.ControlFlexMC:control-flex-api:0.9.3`；运行时 API 下限 `0.9.2.5` |
-| Epic Fight | ≥ 19.5 / 编译 `curse.maven:epicfight-405076:5593321`（19.5.26） |
-| mod_version | 0.9.1（产物 `cfx-compat-epicfight-0.9.1[.build]-mc1.19.2-forge.jar`） |
-| `pack_format` | 9 |
+| Epic Fight | ≥ 18.5 / 编译 `curse.maven:epicfight-405076:5593312`（18.5.26） |
+| mod_version | 0.8.8（产物 `cfx-compat-epicfight-0.8.8[.build]-mc1.18.2-forge.jar`） |
+| `pack_format` | 8 |
 
 ## 已知限制
 

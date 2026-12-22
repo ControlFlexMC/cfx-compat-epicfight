@@ -42,7 +42,7 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
     }
 
     /**
-     * Camera turn takeover: when the Epic Fight 1.19.2 camera takes the turn
+     * Camera turn takeover: when the Epic Fight 1.18.2 camera takes the turn
      * input (turning-locked action state) or the player is target-locked, the
      * consumer mirrors Epic Fight's own {@code MixinMouseHandler} redirect.
      */
