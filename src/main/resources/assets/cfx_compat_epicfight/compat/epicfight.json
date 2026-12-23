@@ -20,33 +20,27 @@
       "inGameKeys": {
         "channels": ["keyMapping", "eventBus"],
         "key.epicfight.switch_mode": {},
-        "key.epicfight.attack": {},
         "key.epicfight.dodge": {},
-        "key.epicfight.weapon_innate_skill": { "channels": ["keyMapping"] },
-        "key.epicfight.mover_skill": {},
-        "key.epicfight.lock_on": {},
-        "key.epicfight.skill_gui": {}
+        "key.epicfight.weapon_special_skill": { "channels": ["keyMapping"] },
+        "key.epicfight.skill_gui": { "channels": ["keyMapping"] }
       },
       "screenKeys": {
         "channels": ["keyMapping"],
         "key.epicfight.show_tooltip": {}
       },
-      "ignoreKeys": [
-        "key.epicfight.config"
-      ],
       "tips": [
         {
-          "key": "key.epicfight.weapon_innate_skill",
+          "key": "key.epicfight.weapon_special_skill",
           "text": {
-            "en_us": "Bind to any gamepad button (hold to charge). Needs Weapon Innate Energy from basic-attack hits in battle mode (ignored in creative)",
-            "zh_cn": "绑定任意手柄键即可触发（可蓄力技能按住蓄力）。需在战斗模式下用普攻命中积攒武器固有能量（创造模式无视）"
+            "en_us": "Bind to any gamepad button (HOLD recommended). In battle mode, holding Attack also triggers it while the skill keeps its default shared button",
+            "zh_cn": "绑定任意手柄键即可（推荐 HOLD）。技能保持默认共享键位时，战斗中长按攻击也会触发"
           }
         },
         {
-          "key": "key.epicfight.mover_skill",
+          "key": "key.epicfight.dodge",
           "text": {
-            "en_us": "Bind to the same button as Jump: tap to jump, hold to use the mobility skill",
-            "zh_cn": "与跳跃绑定同一手柄键：点按跳跃，长按释放机动技能"
+            "en_us": "Triggers the Dodge skill in battle mode",
+            "zh_cn": "战斗模式下触发闪避技能"
           }
         }
       ]

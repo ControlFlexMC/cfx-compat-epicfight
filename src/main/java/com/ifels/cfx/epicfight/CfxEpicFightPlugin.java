@@ -14,6 +14,7 @@ import net.minecraftforge.fml.loading.FMLPaths;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
@@ -42,13 +43,18 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
     }
 
     /**
-     * Camera turn takeover: when the Epic Fight 1.18.2 camera takes the turn
-     * input (turning-locked action state) or the player is target-locked, the
-     * consumer mirrors Epic Fight's own {@code MixinMouseHandler} redirect.
+     * Camera turn takeover: when the Epic Fight 16.6.5 camera takes the turn
+     * input (turning-locked action state), the consumer mirrors Epic Fight's
+     * own {@code MixinMouseHelper} redirect.
      */
     @Override
     public ICameraLookConsumer cameraLookConsumer() {
-        return (yaw, pitch) -> EpicFightCameraBridge.tryConsumeCameraTurn(yaw, pitch);
+        return new ICameraLookConsumer() {
+            @Override
+            public boolean consumeLook(float yaw, float pitch) {
+                return EpicFightCameraBridge.tryConsumeCameraTurn(yaw, pitch);
+            }
+        };
     }
 
     @Override
@@ -153,8 +159,8 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
 
     private static Path resolveModsDir() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc != null && mc.gameDirectory != null) {
-            return mc.gameDirectory.toPath().resolve(CompatConfigInstaller.MODS_RELATIVE);
+        if (mc != null && mc.gameDir != null) {
+            return mc.gameDir.toPath().resolve(CompatConfigInstaller.MODS_RELATIVE);
         }
         try {
             Path gameDir = FMLPaths.GAMEDIR.get();
@@ -167,12 +173,19 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
         return null;
     }
 
+    /** Java 8-compatible classpath resource read. */
     private static byte[] readClasspathResource(String resourcePath) {
         try (InputStream in = CfxEpicFightPlugin.class.getResourceAsStream(resourcePath)) {
             if (in == null) {
                 return null;
             }
-            return in.readAllBytes();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = in.read(buffer)) >= 0) {
+                out.write(buffer, 0, read);
+            }
+            return out.toByteArray();
         } catch (IOException e) {
             LOGGER.warn("[cfx-compat-epicfight] Failed to read {}: {}", resourcePath, e.getMessage());
             return null;

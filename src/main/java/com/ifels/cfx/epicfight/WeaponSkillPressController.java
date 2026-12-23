@@ -1,13 +1,14 @@
 package com.ifels.cfx.epicfight;
 
 /**
- * Press-edge + retry state machine for driving Epic Fight's Weapon Innate Skill
- * from a ControlFlex action without broadcasting the shared mouse-button key.
+ * Press-edge + retry state machine for driving Epic Fight 16.6.5's Weapon
+ * Special Skill from a ControlFlex action without broadcasting the shared
+ * mouse-button key.
  *
  * <p>Epic Fight's own separate-key path sends an execution request on key press
- * and, when the request is not yet executable, retries for {@code reserveCounter}
- * ticks ({@value #RETRY_TICKS}) via {@code reserveKey}. This controller mirrors
- * that budget for the bridge-driven path.</p>
+ * and, when the request is not executable yet, reserves the skill category for
+ * {@code reserveCounter} ticks ({@value #RETRY_TICKS}) and retries each tick.
+ * This controller mirrors that budget for the bridge-driven path.</p>
  */
 public final class WeaponSkillPressController {
 
@@ -47,11 +48,10 @@ public final class WeaponSkillPressController {
     /**
      * Resolve the attempt announced by {@link #beginTick(boolean, boolean)}.
      *
-     * @param executable request accepted and a packet queued
-     * @param canceled   request canceled by a skill execute listener
+     * @param executed the request was accepted (a packet was queued / sent)
      */
-    public void onAttemptResult(boolean executable, boolean canceled) {
-        if (executable || canceled) {
+    public void onAttemptResult(boolean executed) {
+        if (executed) {
             retryBudget = 0;
         }
     }

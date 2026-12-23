@@ -3,19 +3,19 @@ package com.ifels.cfx.epicfight;
 import com.ifels.controlflex.api.ControlFlexApi;
 import com.ifels.controlflex.api.IPlayerStateRegistry;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.entity.player.ClientPlayerEntity;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import yesman.epicfight.client.world.capabilites.entitypatch.player.LocalPlayerPatch;
-import yesman.epicfight.world.capabilities.EpicFightCapabilities;
 
 /**
  * Pushes Epic Fight's battle/vanilla mode to ControlFlex as player state
  * {@code epicfight:battle_mode}.
  *
- * <p>Epic Fight 1.18.2 has no mode-change Forge event (mode is flipped directly
- * through {@code PlayerPatch.toBattleMode/toMiningMode} and synced by packets),
- * so the mode is polled once per client tick and pushed only on change.</p>
+ * <p>Epic Fight 16.6.5 has no mode-change Forge event (mode is flipped directly
+ * through {@code PlayerPatch.toggleMode/toBattleMode/toMiningMode} and synced by
+ * packets), so the mode is polled once per client tick and pushed only on
+ * change.</p>
  */
 public class EpicFightStateBridge {
 
@@ -52,11 +52,12 @@ public class EpicFightStateBridge {
 
     private static boolean queryCurrentMode() {
         try {
-            LocalPlayer player = Minecraft.getInstance().player;
+            Minecraft mc = Minecraft.getInstance();
+            ClientPlayerEntity player = mc != null ? mc.player : null;
             if (player == null) {
                 return false;
             }
-            LocalPlayerPatch patch = EpicFightCapabilities.getEntityPatch(player, LocalPlayerPatch.class);
+            LocalPlayerPatch patch = EpicFightAccess.localPlayerPatch(player);
             return patch != null && patch.isBattleMode();
         } catch (Exception e) {
             LOGGER.warn("[EpicFightStateBridge] Failed to query EpicFight mode: {}", e.getMessage());

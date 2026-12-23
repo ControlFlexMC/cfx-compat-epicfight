@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Forge (MC 1.18.2) artifact for cfx-compat-epicfight.
+# Build the Forge (MC 1.16.5) artifact for cfx-compat-epicfight.
 #
 # Usage:
 #   ./tools/build-forge.sh
@@ -7,7 +7,7 @@
 #   ./tools/build-forge.sh --clean
 #
 # Environment:
-#   MC_1_18_2_FORGE_PATH  instance dir; unset → skip instance deploy (WARNING)
+#   MC_1_16_5_FORGE_PATH  instance dir; unset → skip instance deploy (WARNING)
 #   RELEASE_DEPLOY_PATH   extra copy dest on --release; unset → WARNING
 set -euo pipefail
 
@@ -76,11 +76,11 @@ echo ""
 echo "✓ Build complete: $(basename "${NEW_JAR}")"
 
 # ── Instance deploy ───────────────────────────────────────────────────────────
-MC_INSTANCE="${MC_1_18_2_FORGE_PATH:-}"
+MC_INSTANCE="${MC_1_16_5_FORGE_PATH:-}"
 MODS_DIR="${MC_INSTANCE}/mods"
 
 if [[ -z "${MC_INSTANCE}" ]]; then
-    echo "⚠️  MC_1_18_2_FORGE_PATH is not set; skipping instance deploy"
+    echo "⚠️  MC_1_16_5_FORGE_PATH is not set; skipping instance deploy"
     echo "   artifact: ${NEW_JAR}"
 else
     LOGS_DIR="${MC_INSTANCE}/logs"

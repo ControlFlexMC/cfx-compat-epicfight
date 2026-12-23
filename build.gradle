@@ -1,5 +1,6 @@
 plugins {
-    id 'net.neoforged.moddev.legacyforge'
+    id 'java'
+    id 'xyz.wagyourtail.unimined'
 }
 
 base {
@@ -11,45 +12,51 @@ def modArtifactVersion = (isRelease || !build_id) ? mod_version : "${mod_version
 version = "${modArtifactVersion}-mc${minecraft_version}-forge"
 group = maven_group
 
+// MC 1.16.5 runs on Java 8; the sources stay Java 8 compatible on this branch.
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(java_version as int)
 }
 
-mixin {
-    add sourceSets.main, 'cfx_compat_epicfight.refmap.json'
-    config 'cfx-compat-epicfight.mixins.json'
-}
-
-legacyForge {
-    version = "${minecraft_version}-${forge_version}"
-
-    runs {
-        client {
-            client()
-        }
-    }
-
-    mods {
-        "${mod_id}" {
-            sourceSet sourceSets.main
-        }
-    }
-}
-
 repositories {
-    mavenLocal()
     mavenCentral()
-    maven { url 'https://jitpack.io' }
-    maven { url 'https://cursemaven.com' }
+    mavenLocal()
+    maven { url = 'https://maven.minecraftforge.net/' }
+    maven { url = 'https://libraries.minecraft.net/' }
+    maven { url = 'https://jitpack.io' }
+    maven { url = 'https://cursemaven.com' }
+}
+
+unimined.minecraft {
+    version minecraft_version
+
+    mappings {
+        // Epic Fight 16.6.5 references MC types with MCP 1.16.5 class names
+        // (KeyBinding, GameSettings, ClientPlayerEntity, ...). Compiling in the
+        // same MCP namespace keeps those signatures callable directly.
+        mcp('snapshot', '20210309-1.16.5')
+    }
+
+    minecraftForge {
+        loader forge_version
+        mixinConfig('cfx-compat-epicfight.mixins.json')
+    }
+
+    // MCP -> SRG for production, which is what the Forge client expects.
+    defaultRemapJar = true
 }
 
 dependencies {
-    compileOnly "com.github.ControlFlexMC:control-flex-api:${cfx_api_version}"
-    // EpicFight 18.5.26 for Minecraft 1.18.2 Forge
-    // https://www.curseforge.com/minecraft/mc-mods/epic-fight-mod/files/5593312
-    compileOnly 'curse.maven:epicfight-405076:5593312'
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
 
-    annotationProcessor "org.spongepowered:mixin:${mixin_processor_version}:processor"
+    compileOnly "com.github.ControlFlexMC:control-flex-api:${controlflex_api_version}"
+    compileOnly 'org.jetbrains:annotations:24.0.1'
+
+    // Epic Fight 16.6.5 for MC 1.16.5 Forge
+    // https://www.curseforge.com/minecraft/mc-mods/epic-fight-mod/files/4867904
+    compileOnly 'curse.maven:epicfight-405076:4867904'
+
+    // compileOnly does not reach the test classpath; tests reference API enums.
+    testImplementation "com.github.ControlFlexMC:control-flex-api:${controlflex_api_version}"
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
 }
 
@@ -63,22 +70,24 @@ tasks.named('test', Test).configure {
 
 processResources {
     def expandProps = [
-        'mod_id'                 : mod_id,
-        'mod_name'               : mod_name,
-        'mod_version'            : mod_version,
-        'mod_authors'            : mod_authors,
-        'mod_license'            : mod_license,
-        'mod_description'        : mod_description,
-        'minecraft_version'      : minecraft_version,
-        'minecraft_version_range': minecraft_version_range,
-        'forge_version'          : forge_version,
-        'forge_version_range'    : forge_version_range,
-        'loader_version_range'   : loader_version_range,
-        'java_version'           : java_version,
-        'controlflex_mod_id'     : controlflex_mod_id,
+        'mod_id'                   : mod_id,
+        'mod_name'                 : mod_name,
+        'mod_version'              : mod_version,
+        'mod_authors'              : mod_authors,
+        'mod_license'              : mod_license,
+        'mod_description'          : mod_description,
+        'minecraft_version'        : minecraft_version,
+        'minecraft_version_range'  : minecraft_version_range,
+        'forge_version'            : forge_version,
+        'forge_version_range'      : forge_version_range,
+        'loader_version_range'     : loader_version_range,
+        'java_version'             : java_version,
+        'controlflex_mod_id'       : controlflex_mod_id,
+        'controlflex_version_range': controlflex_version_range,
+        'epicfight_version_range'  : epicfight_version_range,
     ]
 
-    filesMatching(['pack.mcmeta', 'META-INF/mods.toml']) {
+    filesMatching(['pack.mcmeta', 'META-INF/mods.toml', '*.mixins.json']) {
         expand expandProps
     }
 
@@ -87,11 +96,8 @@ processResources {
 
 jar {
     manifest {
-        attributes([
-            'MixinConfigs': 'cfx-compat-epicfight.mixins.json'
-        ])
+        attributes(['MixinConfigs': 'cfx-compat-epicfight.mixins.json'])
     }
 
     from(file('LICENSE')) { rename { "${it}_${mod_id}" } }
-    finalizedBy 'reobfJar'
 }

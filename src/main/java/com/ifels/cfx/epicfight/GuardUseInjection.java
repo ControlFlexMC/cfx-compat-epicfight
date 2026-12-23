@@ -4,10 +4,10 @@ package com.ifels.cfx.epicfight;
  * Ownership state machine for injecting the held use key while the ControlFlex
  * guard action ({@code cfx_compat_epicfight:guard}) is active.
  *
- * <p>Epic Fight 18.5.26 has no guard key binding ({@code key.epicfight.guard}
- * is never registered, and {@code guardPressed} is an empty stub). Guarding is
- * driven by the vanilla use key instead: holding {@code options.keyUse} makes
- * {@code Minecraft.handleKeybinds()} call {@code startUseItem()}, Forge fires
+ * <p>Epic Fight 16.6.5 has no guard key binding (no {@code key.epicfight.guard}
+ * exists). Guarding is driven by the vanilla use key instead: holding
+ * {@code gameSettings.keyBindUseItem} makes {@code Minecraft.handleKeybinds()}
+ * call {@code startUseItem()}, Forge fires
  * {@code PlayerInteractEvent.RightClickItem}, and {@code GuardSkill} turns that
  * into {@code startUsingItem(MAIN_HAND)}. Releasing the key lets vanilla call
  * {@code releaseUsingItem}.</p>
@@ -40,7 +40,7 @@ public final class GuardUseInjection {
      *
      * @param guardActive   the ControlFlex guard action reports active
      * @param canInject     a game screen is open / player is present (safe to hold use)
-     * @param useDown       {@code options.keyUse.isDown()} right now
+     * @param useDown       {@code gameSettings.keyBindUseItem.isKeyDown()} right now
      * @param otherUseHolds ControlFlex's built-in Use action is active (an external holder)
      * @return what the caller should do with the use key this tick
      */

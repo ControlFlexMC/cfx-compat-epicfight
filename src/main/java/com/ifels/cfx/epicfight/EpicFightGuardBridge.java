@@ -3,23 +3,22 @@ package com.ifels.cfx.epicfight;
 import com.ifels.controlflex.api.ControlFlexApi;
 import com.ifels.controlflex.api.IActionStateProvider;
 import com.ifels.controlflex.api.IControlFlexAction;
-import net.minecraft.client.KeyMapping;
+import net.minecraft.client.GameSettings;
 import net.minecraft.client.Minecraft;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import yesman.epicfight.client.input.EpicFightKeyMappings;
 
 /**
  * Drives Epic Fight's guard from the ControlFlex action
  * {@code cfx_compat_epicfight:guard} by injecting the vanilla use key.
  *
- * <p>Epic Fight 1.18.2 never registers a {@code key.epicfight.guard} key and
- * its {@code guardPressed} handler is an empty stub; guarding is triggered by
- * the vanilla {@code options.keyUse} key (see {@link GuardUseInjection}). While
- * the registered guard action is active and no screen is open, this bridge
- * holds {@code keyUse} down so the normal
- * {@code startUseItem → RightClickItem → GuardSkill.startUsingItem} chain runs,
- * and releases it afterwards (unless ControlFlex's own Use action is still
- * held).</p>
+ * <p>Epic Fight 16.6.5 never registers a {@code key.epicfight.guard} KeyBinding
+ * and guarding is triggered by the vanilla {@code gameSettings.keyBindUseItem}
+ * key (see {@link GuardUseInjection}). While the registered guard action is
+ * active and no screen is open, this bridge holds the use key down so the
+ * normal {@code startUseItem -> RightClickItem -> GuardSkill} chain runs, and
+ * releases it afterwards (unless ControlFlex's own Use action is still held).</p>
  */
 public class EpicFightGuardBridge {
 
@@ -37,7 +36,8 @@ public class EpicFightGuardBridge {
     public void tick() {
         try {
             Minecraft mc = Minecraft.getInstance();
-            if (mc == null || mc.options == null) {
+            GameSettings settings = mc != null ? mc.gameSettings : null;
+            if (settings == null) {
                 state.reset();
                 return;
             }
@@ -45,13 +45,13 @@ public class EpicFightGuardBridge {
             CfxEpicFightPlugin plugin = CfxEpicFightPlugin.getInstance();
             IControlFlexAction action = plugin != null ? plugin.getGuardAction() : null;
             boolean guardActive = action != null && action.isActive();
-            boolean canInject = mc.player != null && mc.level != null && mc.screen == null;
-            boolean useDown = mc.options.keyUse.isDown();
+            boolean canInject = mc.player != null && mc.world != null && mc.currentScreen == null;
+            boolean useDown = settings.keyBindUseItem.isKeyDown();
             boolean otherUseHolds = isControlFlexUseActive();
 
             GuardUseInjection.Step step = state.tick(guardActive, canInject, useDown, otherUseHolds);
             if (step != GuardUseInjection.Step.NONE) {
-                KeyMapping.set(mc.options.keyUse.getKey(), step == GuardUseInjection.Step.PRESS);
+                settings.keyBindUseItem.setPressed(step == GuardUseInjection.Step.PRESS);
             }
         } catch (Throwable t) {
             state.reset();
@@ -60,10 +60,9 @@ public class EpicFightGuardBridge {
     }
 
     static boolean isControlFlexUseActive() {
-        if (!ControlFlexApi.isAvailable()) {
-            return false;
-        }
-        IActionStateProvider provider = ControlFlexApi.getActionStateProvider();
+        IActionStateProvider provider = ControlFlexApi.isAvailable()
+                ? ControlFlexApi.getActionStateProvider()
+                : null;
         return provider != null && provider.isGameActionActive(CFX_USE_ACTION_ID);
     }
 }

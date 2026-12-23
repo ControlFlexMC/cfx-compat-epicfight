@@ -1,63 +1,56 @@
 # cfx-compat-epicfight
 
-ControlFlex ↔ Epic Fight 1.18.2 bridge mod — routes ControlFlex gamepad bindings into Epic Fight 18.5.26 via ControlFlex's compat channels, syncs Epic Fight's battle mode as player state, and mirrors Epic Fight's mouse-to-camera redirect.
+ControlFlex ↔ Epic Fight 1.16.5 bridge — routes ControlFlex gamepad bindings to Epic Fight 16.6.5, keeps Epic Fight's battle mode in ControlFlex player states and mirrors Epic Fight's mouse-to-camera redirect.
 
-[中文文档](README_ZH.md)
+[中文](README_ZH.md)
 
-## Why This Mod?
+## Why this mod?
 
-Epic Fight 1.18.2 (18.5.26) has no controller-mod SPI. Its `ControllEngine` reacts to Forge `InputEvent.Key` / `InputEvent.MouseButton` and reads `KeyMapping.isDown()` / `consumeClick()`; movement comes from vanilla `LocalPlayer.input`. ControlFlex 1.18.2 can feed both, but its bundled `default/epicfight.json` is still written for Epic Fight 20.x (wrong keys, `keyMapping`-only channel), so combat bindings do not fire without a tuned compat config.
+Epic Fight 16.6.5 has no controller-mod SPI. Its `ControllEngine` listens to Forge `InputEvent.KeyInputEvent` / `InputEvent.MouseInputEvent` and reads key state through `ControllEngine.isKeyDown(KeyBinding)` — which polls GLFW directly — while movement reads vanilla `player.input`. ControlFlex's built-in `epicfight.json` is written for the 20.x key set, so on 16.6.5 the battle keys and tooltip do not work with a gamepad.
 
-**JSON alone still leaves two gaps:**
+**A pure compat JSON still leaves three gaps:**
 
-- Epic Fight's battle/mining mode is internal state — ControlFlex's `playerState` conditions (`epicfight:battle_mode`) need a bridge to push it.
-- Epic Fight diverts the vanilla mouse turn to its render camera while an action locks turning (`MixinMouseHandler` → `RenderEngine.rotateCameraByMouseInput`) and drops it while target-locked. ControlFlex's direct/smooth-direct camera writes bypass that, so the bridge registers an `ICameraLookConsumer` mirroring the same decision.
+- **Weapon Special Skill** (`key.epicfight.weapon_special_skill`) defaults to the same mouse button 0 as Attack; Epic Fight's `SpecialAttackKeyMapping` ignores that shared input in the Forge event path and its dedicated-key branch is never reached. The bridge polls the ControlFlex action and issues the execution request itself.
+- **Raw-GLFW key state**: `ControllEngine.isKeyDown` ignores `KeyBinding.isKeyDown()`, so synthetic gamepad presses are invisible for Attack hold, sneak-dodge and the weapon-special-skill tooltip. A one-method Mixin makes it return true while the matching ControlFlex action is active.
+- **Battle mode and camera**: battle/mining mode is internal `PlayerPatch` state (`epicfight:battle_mode` for ControlFlex `playerState` conditions), and turning-locked actions hand the mouse turn to the render camera (`MixinMouseHelper` → `RenderEngine.setCameraRotation`). The bridge pushes the state every tick on change and registers an `ICameraLookConsumer` mirroring that redirect.
 
-## What This Mod Does
+## What it does
 
 | Feature | How |
-|---------|-----|
-| **Controllers for Epic Fight keys** | Ships `epicfight.json` into `config/controlflex/compat/mods/` (overrides the 20.x default) with the 18.5.26 key set and `keyMapping + eventBus` channels. |
-| **Battle mode state sync** | Polls `LocalPlayerPatch.isBattleMode()` once per client tick and pushes `epicfight:battle_mode` to ControlFlex (pushed only on change). |
-| **Camera turn takeover** | Implements `ICameraLookConsumer`: turning-locked actions rotate Epic Fight's render camera; target-lock drops the turn; otherwise ControlFlex's normal player rotation applies. |
-
-## How It Works
-
-```
-Controller hardware
-  → ControlFlex (raw input + action binding, built-in DualInput movement)
-    → compat epicfight.json (keyMapping + eventBus channels + screenKeys)
-      → Epic Fight 18.5.26 (ControllEngine, combat, movement, skills)
-        ↕ battle_mode player state / camera look consumer
-      → cfx-compat-epicfight
-```
-
-No Mixin is needed for input routing. `key.epicfight.weapon_innate_skill` is routed through the `keyMapping` channel **only** (no `eventBus`), so pressing its gamepad button never broadcasts the shared left-mouse Forge event that would also trigger Attack or other mods. A per-tick bridge polls the ControlFlex action, issues Epic Fight's dedicated execution request (`sendExecuteRequest`) on the press edge and mirrors Epic Fight's 8-tick reserve retry; one tiny Mixin on `ControllEngine.isKeyDown` keeps the held state visible during charging even if another action sharing mouse button 0 clears that KeyMapping's down flag. Physical mouse/keyboard (ControlFlex action inactive) is untouched.
+|---|---|
+| **Epic Fight keys on gamepad** | Deploys `epicfight.json` into `config/controlflex/compat/mods/` (full override of the 20.x built-in config) with the 16.6.5 key set, per-key channels and two tips. |
+| **Weapon Special Skill** | `weapon_special_skill` uses `keyMapping` only (no shared left-click Forge event). A bridge polls the ControlFlex action, calls `SkillContainer.sendExecuteRequest(patch, packets)` on the press edge, retries within Epic Fight's `reserveCounter` budget (8 ticks), sends queued packets and locks hotkeys. |
+| **Dedicated Guard action** | `cfx_compat_epicfight:guard` (listed on the Epic Fight card via `cfxActions`) holds vanilla `keyBindUseItem` while active so `startUseItem → RightClickItem → GuardSkill` runs; independent of the Use button. |
+| **Battle mode state** | Polls `LocalPlayerPatch.isBattleMode()` once per client tick and pushes `epicfight:battle_mode` to ControlFlex when it changes. |
+| **Camera support** | `ICameraLookConsumer`: turning-locked (and not riding a jumpable mount) → `RenderEngine.setCameraRotation(pitch, yaw)`; otherwise unlocks EF's render camera if locked and lets ControlFlex turn the player. |
+| **Tooltip** | `key.epicfight.show_tooltip` in `screenKeys`; the `isKeyDown` mixin reports it while ControlFlex's GUI action is active. |
 
 ## Requirements
 
-- **Minecraft** 1.18.2, **Forge** ≥ 40
-- **ControlFlex** ≥ 0.9.1 (compiled against public API 0.9.3; accepts runtime API ≥ 0.9.2.5)
-- **Epic Fight** ≥ 18.5 (built against 18.5.26)
+- **Minecraft** 1.16.5, **Forge** ≥ 36 (built with ForgeGradle-free UniMined 1.4.1 against 36.2.42)
+- **ControlFlex** ≥ 0.9.1 (compiled against public API 0.9.3, Java 8 bytecode)
+- **Epic Fight** ≥ 16.6 (built against 16.6.5)
 
 ## Install
 
-Drop the mod JAR into `mods/` next to ControlFlex and Epic Fight. On every launch the bundled `epicfight.json` is SHA-1-aligned into `config/controlflex/compat/mods/` (hand edits there are overwritten; copy it to `compat/user/` for a local override). Leftover `epicfight_keys.json` in `compat/mods/` is deleted.
+Drop the mod JAR into `mods/` next to ControlFlex and Epic Fight. Every launch SHA-1-aligns the bundled `epicfight.json` into `config/controlflex/compat/mods/` (hand edits there are overwritten; put local overrides in `compat/user/`). A leftover `epicfight_keys.json` is deleted.
 
-## Binding Tips
+## Binding notes
 
-- **Mover Skill** (`key.epicfight.mover_skill`, default Space): bind it to the **same gamepad button as Jump** — tap to jump, hold to trigger the mobility skill.
-- **Weapon Innate Skill** (`key.epicfight.weapon_innate_skill`): bind it to any gamepad button (HOLD mode recommended) — pressing it requests the weapon's innate skill (chargeable skills charge while held and release on button-up). Epic Fight's battle-mode energy rules still apply: in survival it needs Weapon Innate Energy built by landing basic attacks (ignored in creative).
-- **Guard** (`cfx_compat_epicfight:guard`, a ControlFlex-native action listed on the Epic Fight card): bind it to any gamepad button (HOLD, or TOGGLE to latch) to guard independently of the Use button. Epic Fight 1.18.2 never registers `key.epicfight.guard` and its `guardPressed` handler is an empty stub; while the action is active the bridge holds vanilla `options.keyUse`, so Epic Fight's normal `GuardSkill` chain runs. Hold a weapon with guard capability (sword / greatsword / tachi / longsword / axe …) and not be in a locked action state.
-- **Skill Editor** (`key.epicfight.skill_gui`) is exposed in-game; **Config** is hidden (`ignoreKeys`).
-- No guide HUD list is shipped: ControlFlex 0.9.x ignores `config/controlflex/guides/mods/` and uses the new `guideHud` format.
+- **Switch Mode / Dodge / Weapon Special Skill** — bind any gamepad button (default channels: `keyMapping` + `eventBus`; Weapon Special Skill uses `keyMapping` + bridge).
+- **Weapon Special Skill**: bind any gamepad button (HOLD recommended). In battle mode, holding Attack also triggers it while the skill keeps its default shared button; the bridge handles the dedicated button independently.
+- **Skill Editor** (`key.epicfight.skill_gui`): `keyMapping` only; Epic Fight polls it via `consumeClick`.
+- **Guard (`cfx_compat_epicfight:guard`)**: bind any gamepad button (HOLD, or TOGGLE to keep it). Needs a weapon with guard capability (sword, greatsword, katana, longsword, axe, …) and no stun.
+- **Show tooltip** (`key.epicfight.show_tooltip`): screen-layer action; shows the weapon special-skill tooltip while held in the inventory.
+- Epic Fight 16.6.5 has no `mover_skill`, `lock_on` or `weapon_innate_skill` key bindings, so they are not listed.
+- No guide HUD entries: ControlFlex 0.9.x ignores `guides/mods/`.
 
-## Documentation
+## Docs
 
-| Document | Content |
-|----------|---------|
-| [Design](docs/en/design.md) | Architecture, channel model, component roles |
-| [Implementation](docs/en/implementation.md) | Compat JSON details, state bridge, camera bridge, build |
+| Doc | Content |
+|---|---|
+| [Design](docs/en/design.md) | Architecture, channel model, component responsibilities |
+| [Implementation](docs/en/implementation.md) | Compat JSON details, bridges, Mixin and build |
 
 ## License
 

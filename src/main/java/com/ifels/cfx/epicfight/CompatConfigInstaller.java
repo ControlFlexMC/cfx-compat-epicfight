@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 
 /**
  * SHA-1 gate and leftover-file delete for plugin-owned compat JSON in
@@ -27,7 +26,13 @@ public final class CompatConfigInstaller {
     public static String sha1Hex(byte[] data) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-1").digest(data);
-            return HexFormat.of().formatHex(digest);
+            // Java 8 target: build the lowercase hex string manually (HexFormat is Java 17+).
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(b & 0xF, 16));
+            }
+            return hex.toString();
         } catch (NoSuchAlgorithmException e) {
             return null;
         }

@@ -1,44 +1,35 @@
 # cfx-compat-epicfight
 
-ControlFlex ↔ Epic Fight 1.18.2 桥接模组 — 通过 ControlFlex 的 compat 通道把手柄绑定路由给 Epic Fight 18.5.26，同步 Epic Fight 战斗模式为玩家状态，并镜像 Epic Fight 的"鼠标转向→渲染相机"重定向。
+ControlFlex ↔ Epic Fight 1.16.5 桥接模组 — 通过 ControlFlex 的 compat 通道把手柄绑定路由给 Epic Fight 16.6.5，同步战斗模式为玩家状态，并镜像 Epic Fight 的“鼠标转向→渲染相机”重定向。
 
 [English](README.md)
 
 ## 为什么需要这个模组？
 
-Epic Fight 1.18.2（18.5.26）没有 controller-mod SPI。它的 `ControllEngine` 监听 Forge `InputEvent.Key` / `InputEvent.MouseButton` 并读取 `KeyMapping.isDown()` / `consumeClick()`；移动读原版 `LocalPlayer.input`。ControlFlex 1.18.2 能喂到这两条路径，但它内置的 `default/epicfight.json` 仍按 Epic Fight 20.x 编写（键集过时、只开了 `keyMapping` 通道），战斗按键不会触发。
+Epic Fight 16.6.5 没有 controller-mod SPI。它的 `ControllEngine` 监听 Forge `InputEvent.KeyInputEvent` / `InputEvent.MouseInputEvent`，并用 `ControllEngine.isKeyDown(KeyBinding)`（直接轮询 GLFW）判断按键状态；移动读原版 `player.input`。ControlFlex 内置的 `epicfight.json` 按 20.x 键集编写，因此在 16.6.5 上战斗按键与 tooltip 都无法用手柄触发。
 
-**仅靠 JSON 还剩两个缺口：**
+**仅靠 compat JSON 还剩三个缺口：**
 
-- Epic Fight 的战斗/挖掘模式是内部状态 — ControlFlex 的 `playerState` 条件（`epicfight:battle_mode`）需要桥接模组推送。
-- Epic Fight 在动作锁转向时把原版鼠标转向转给渲染相机（`MixinMouseHandler` → `RenderEngine.rotateCameraByMouseInput`），锁敌时丢弃转向。ControlFlex 的直连/平滑直连视角写入会绕过它，因此桥接模组注册 `ICameraLookConsumer` 复刻同一判定。
+- **武器特殊技能**（`key.epicfight.weapon_special_skill`）默认与攻击共用鼠标键 0；Epic Fight 的 `SpecialAttackKeyMapping` 在 Forge 事件路径会拒绝这个共享输入，独立键分支也走不到。桥接层改为轮询 ControlFlex 动作并自行发起执行请求。
+- **原始 GLFW 按键状态**：`ControllEngine.isKeyDown` 不读 `KeyBinding.isKeyDown()`，手柄的合成输入对它不可见（影响攻击长按、潜行闪避与武器特殊技能 tooltip）。一个单方法 Mixin 在对应 ControlFlex 动作激活时让它返回 true。
+- **战斗模式与相机**：战斗/挖掘模式是 `PlayerPatch` 内部状态（需要推送 `epicfight:battle_mode` 给 ControlFlex 的 `playerState` 条件）；锁转向动作会把鼠标转向交给渲染相机（`MixinMouseHelper` → `RenderEngine.setCameraRotation`）。桥接层每 tick 变更时推送状态，并注册 `ICameraLookConsumer` 复刻这一重定向。
 
 ## 这个模组做了什么？
 
 | 功能 | 实现方式 |
 |------|----------|
-| **Epic Fight 按键手柄化** | 将 `epicfight.json` 部署到 `config/controlflex/compat/mods/`（整份覆盖 20.x 内置配置），含 18.5.26 键集与 `keyMapping + eventBus` 通道。 |
-| **战斗模式状态同步** | 每客户端 tick 轮询 `LocalPlayerPatch.isBattleMode()`，仅变化时推送 `epicfight:battle_mode` 到 ControlFlex。 |
-| **相机转向接管** | 实现 `ICameraLookConsumer`：锁转向动作 → 旋转 Epic Fight 渲染相机；锁敌 → 吞掉转向；其余 → 走 ControlFlex 原玩家转向。 |
-
-## 工作原理
-
-```
-控制器硬件
-  → ControlFlex（原始输入 + 动作绑定，内置 DualInput 移动）
-    → compat epicfight.json（keyMapping + eventBus 通道 + screenKeys）
-      → Epic Fight 18.5.26（ControllEngine、战斗、移动、技能）
-        ↕ battle_mode 玩家状态 / 相机视角消费方
-      → cfx-compat-epicfight
-```
-
-按键路由本身**不需要 Mixin**。`key.epicfight.weapon_innate_skill` **只走 `keyMapping` 通道**（不勾选 `eventBus`）：按下对应手柄键不会再广播左键的 Forge 鼠标事件，因此不会同时触发 Attack 或其他监听左键的模组。桥接层每 tick 轮询 ControlFlex 动作状态，按下沿直接发起 Epic Fight 的独立键请求（`sendExecuteRequest`），并按 EF 的 reserve 语义重试 8 tick；仅保留一个很小的 `ControllEngine.isKeyDown` Mixin，在蓄力按住期间即使共享鼠标键 0 的按下状态被其他动作清掉也能维持"按住"。物理键鼠（ControlFlex 动作未激活）完全不受影响。
+| **Epic Fight 按键手柄化** | 将 `epicfight.json` 部署到 `config/controlflex/compat/mods/`（整份覆盖 20.x 内置配置），含 16.6.5 键集、单键通道与两条提示。 |
+| **武器特殊技能** | `weapon_special_skill` 只用 `keyMapping`（不广播共享左键 Forge 事件）。桥接层轮询 ControlFlex 动作，按下沿调用 `SkillContainer.sendExecuteRequest(patch, packets)`，按 EF 的 `reserveCounter` 预算重试 8 tick，发送排队数据包并锁定快捷栏。 |
+| **独立格挡动作** | `cfx_compat_epicfight:guard`（经 `cfxActions` 归属到 Epic Fight 卡片）激活时按住原版 `keyBindUseItem`，走 `startUseItem → RightClickItem → GuardSkill`；独立于使用键。 |
+| **战斗模式状态** | 每客户端 tick 轮询 `LocalPlayerPatch.isBattleMode()`，变化时推送 `epicfight:battle_mode`。 |
+| **相机支持** | `ICameraLookConsumer`：锁转向且未骑乘可跳坐骑 → `RenderEngine.setCameraRotation(pitch, yaw)`；其余情况若 EF 相机已锁定则解锁，并让 ControlFlex 转动玩家。 |
+| **Tooltip** | `key.epicfight.show_tooltip` 放在 `screenKeys`；`isKeyDown` Mixin 在 ControlFlex GUI 动作激活时报告按住。 |
 
 ## 前置模组
 
-- **Minecraft** 1.18.2、**Forge** ≥ 40
-- **ControlFlex** ≥ 0.9.1（编译期公共 API 0.9.3；运行时接受 API ≥ 0.9.2.5）
-- **Epic Fight** ≥ 18.5（按 18.5.26 编译）
+- **Minecraft** 1.16.5、**Forge** ≥ 36（使用 UniMined 1.4.1 按 36.2.42 编译）
+- **ControlFlex** ≥ 0.9.1（编译期公共 API 0.9.3，Java 8 字节码）
+- **Epic Fight** ≥ 16.6（按 16.6.5 编译）
 
 ## 安装
 
@@ -46,18 +37,20 @@ Epic Fight 1.18.2（18.5.26）没有 controller-mod SPI。它的 `ControllEngine
 
 ## 绑定提示
 
-- **机动技能**（`key.epicfight.mover_skill`，默认空格）：与**跳跃绑同一手柄键** — 点按跳跃，长按触发机动技能。
-- **武器固有技能**（`key.epicfight.weapon_innate_skill`）：绑定任意手柄键（推荐 HOLD 模式）—— 按下即发起武器固有技能请求（可蓄力技能按住蓄力、松手释放）。EF 的战斗模式能量规则仍然生效：生存模式下需要靠普攻命中积攒武器固有能量（创造模式无视）。
-- **格挡**（`cfx_compat_epicfight:guard`，ControlFlex 原生动作，列在 Epic Fight 卡片下）：绑定任意手柄键（HOLD；TOGGLE 可切换保持）即可独立于「使用」键进行格挡。EF 1.18.2 从未注册 `key.epicfight.guard`，其 `guardPressed` 也是空实现；动作激活期间桥接层按住原版 `options.keyUse`，走 EF 原生的 `GuardSkill` 格挡链路。需手持带格挡能力的武器（剑/大剑/太刀/长刀/斧等）且不处于硬直状态。
-- **技能编辑**（`key.epicfight.skill_gui`）在游戏内可用；**配置键** 已隐藏（`ignoreKeys`）。
-- 不提供指南 HUD 清单：ControlFlex 0.9.x 忽略 `config/controlflex/guides/mods/`，并改用新的 `guideHud` 格式。
+- **切换战斗/挖掘模式 / 闪避 / 武器特殊技能**：绑定任意手柄键（默认通道 `keyMapping` + `eventBus`；武器特殊技能为 `keyMapping` + 桥接层）。
+- **武器特殊技能**：绑定任意手柄键（推荐 HOLD）。技能保持默认共享键位时，战斗中长按攻击也会触发；独立手柄键由桥接层处理。
+- **技能编辑**（`key.epicfight.skill_gui`）：仅 `keyMapping`；Epic Fight 通过 `consumeClick` 轮询。
+- **格挡**（`cfx_compat_epicfight:guard`）：绑定任意手柄键（HOLD；TOGGLE 可切换保持）。需手持带格挡能力的武器（剑/大剑/太刀/长刀/斧等）且不处于硬直。
+- **显示技能提示**（`key.epicfight.show_tooltip`）：屏幕层动作；在背包界面按住时显示武器特殊技能提示。
+- Epic Fight 16.6.5 没有 `mover_skill`、`lock_on`、`weapon_innate_skill` 键位，因此不列出。
+- 不提供指南 HUD 清单：ControlFlex 0.9.x 忽略 `guides/mods/`。
 
 ## 文档
 
 | 文档 | 内容 |
 |------|------|
 | [方案设计](docs/zh/design.md) | 架构、通道模型、组件职责 |
-| [技术实现](docs/zh/implementation.md) | compat JSON 细节、状态桥、相机桥与构建 |
+| [技术实现](docs/zh/implementation.md) | compat JSON 细节、桥接层、Mixin 与构建 |
 
 ## 许可证
 

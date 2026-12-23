@@ -115,38 +115,6 @@ esac
 CLASSPATH=$APP_HOME/gradle/wrapper/gradle-wrapper.jar
 
 
-# ----------------------------------------------------------------------
-# Auto-detect JDK 17 for ControlFlex (MC 1.18.2).
-# Override: set ORG_GRADLE_JAVA_HOME before invoking gradlew, or comment
-# out this block to fall back to the system JAVA_HOME.
-# ----------------------------------------------------------------------
-if [ -z "$ORG_GRADLE_JAVA_HOME" ]; then
-    JDK17_FOUND=""
-    if "$darwin"; then
-        for d in /Library/Java/JavaVirtualMachines/jdk-17*/Contents/Home \
-                 /Library/Java/JavaVirtualMachines/microsoft-17*/Contents/Home \
-                 /Library/Java/JavaVirtualMachines/temurin-17*/Contents/Home; do
-            if [ -x "$d/bin/java" ]; then
-                JDK17_FOUND="$d"
-                break
-            fi
-        done
-    else
-        for d in /usr/local/lib/jvm/jdk-17* \
-                 /usr/lib/jvm/java-17* \
-                 /usr/lib/jvm/jdk-17* \
-                 /usr/lib/jvm/temurin-17*; do
-            if [ -x "$d/bin/java" ]; then
-                JDK17_FOUND="$d"
-                break
-            fi
-        done
-    fi
-    if [ -n "$JDK17_FOUND" ]; then
-        JAVA_HOME="$JDK17_FOUND"
-    fi
-fi
-
 # Determine the Java command to use to start the JVM.
 if [ -n "$JAVA_HOME" ] ; then
     if [ -x "$JAVA_HOME/jre/sh/java" ] ; then
@@ -156,15 +124,10 @@ if [ -n "$JAVA_HOME" ] ; then
         JAVACMD=$JAVA_HOME/bin/java
     fi
     if [ ! -x "$JAVACMD" ] ; then
-        # Windows JDK under WSL / Git Bash: try .exe extension
-        if [ -x "${JAVACMD}.exe" ] ; then
-            JAVACMD="${JAVACMD}.exe"
-        else
-            die "ERROR: JAVA_HOME is set to an invalid directory: $JAVA_HOME
+        die "ERROR: JAVA_HOME is set to an invalid directory: $JAVA_HOME
 
 Please set the JAVA_HOME variable in your environment to match the
 location of your Java installation."
-        fi
     fi
 else
     JAVACMD=java

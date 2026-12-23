@@ -17,7 +17,7 @@ class WeaponSkillPressControllerTest {
     void holdingAfterAttempt_doesNotRetrigger() {
         WeaponSkillPressController c = new WeaponSkillPressController();
         assertTrue(c.beginTick(true, true));
-        c.onAttemptResult(true, false);
+        c.onAttemptResult(true);
         assertFalse(c.beginTick(true, true));
         assertFalse(c.beginTick(true, true));
     }
@@ -39,7 +39,7 @@ class WeaponSkillPressControllerTest {
         for (int i = 0; i < 11; i++) {
             if (c.beginTick(true, true)) {
                 attempts++;
-                c.onAttemptResult(false, false);
+                c.onAttemptResult(false);
             }
         }
         // 1 attempt on press + 8 reserve ticks (Epic Fight reserveKey budget)
@@ -50,20 +50,10 @@ class WeaponSkillPressControllerTest {
     void successDuringRetry_stopsFurtherAttempts() {
         WeaponSkillPressController c = new WeaponSkillPressController();
         assertTrue(c.beginTick(true, true));
-        c.onAttemptResult(false, false);
+        c.onAttemptResult(false);
         assertTrue(c.beginTick(true, true));
-        c.onAttemptResult(true, false);
+        c.onAttemptResult(true);
         assertFalse(c.beginTick(true, true));
-        assertFalse(c.beginTick(true, true));
-    }
-
-    @Test
-    void canceledAttempt_stopsFurtherAttempts() {
-        WeaponSkillPressController c = new WeaponSkillPressController();
-        assertTrue(c.beginTick(true, true));
-        c.onAttemptResult(false, false);
-        assertTrue(c.beginTick(true, true));
-        c.onAttemptResult(false, true);
         assertFalse(c.beginTick(true, true));
     }
 
@@ -71,13 +61,13 @@ class WeaponSkillPressControllerTest {
     void pendingRetry_continuesAfterRelease_thenRepressStartsFreshAttempt() {
         WeaponSkillPressController c = new WeaponSkillPressController();
         assertTrue(c.beginTick(true, true));
-        c.onAttemptResult(false, false);
+        c.onAttemptResult(false);
         // Pending reserve retries are not tied to the hold (Epic Fight reserveKey semantics).
         assertTrue(c.beginTick(false, true));
-        c.onAttemptResult(false, false);
+        c.onAttemptResult(false);
         // Pressing again is a fresh edge: attempts immediately and resets the budget.
         assertTrue(c.beginTick(true, true));
-        c.onAttemptResult(true, false);
+        c.onAttemptResult(true);
         assertFalse(c.beginTick(true, true));
     }
 
@@ -85,7 +75,7 @@ class WeaponSkillPressControllerTest {
     void afterSuccess_releaseDoesNotArmRetries() {
         WeaponSkillPressController c = new WeaponSkillPressController();
         assertTrue(c.beginTick(true, true));
-        c.onAttemptResult(true, false);
+        c.onAttemptResult(true);
         assertFalse(c.beginTick(false, true));
         assertFalse(c.beginTick(false, true));
     }
@@ -94,10 +84,10 @@ class WeaponSkillPressControllerTest {
     void reset_forgetsEdgeStateAndRetries() {
         WeaponSkillPressController c = new WeaponSkillPressController();
         assertTrue(c.beginTick(true, true));
-        c.onAttemptResult(false, false);
+        c.onAttemptResult(false);
         c.reset();
         assertTrue(c.beginTick(true, true));
-        c.onAttemptResult(true, false);
+        c.onAttemptResult(true);
         assertFalse(c.beginTick(true, true));
     }
 }

@@ -10,37 +10,19 @@ class CameraTurnDecisionTest {
     @Test
     void freePlayer_passesThrough() {
         assertEquals(Action.PASS_THROUGH,
-                CameraTurnDecision.decide(false, false, false));
-    }
-
-    @Test
-    void lockedOnWithoutActionLock_dropsTurn() {
-        assertEquals(Action.DROP,
-                CameraTurnDecision.decide(false, false, true));
+                CameraTurnDecision.decide(false, false));
     }
 
     @Test
     void turningLocked_rotatesCamera() {
         assertEquals(Action.ROTATE_CAMERA,
-                CameraTurnDecision.decide(true, false, false));
+                CameraTurnDecision.decide(true, false));
     }
 
     @Test
     void turningLockedWhileRidingJumpable_passesThrough() {
         assertEquals(Action.PASS_THROUGH,
-                CameraTurnDecision.decide(true, true, false));
-    }
-
-    @Test
-    void turningLockedWhileRidingJumpableAndLockedOn_dropsTurn() {
-        assertEquals(Action.DROP,
-                CameraTurnDecision.decide(true, true, true));
-    }
-
-    @Test
-    void turningLockedAndLockedOn_rotatesCamera_matchesEpicFightBranchOrder() {
-        assertEquals(Action.ROTATE_CAMERA,
-                CameraTurnDecision.decide(true, false, true));
+                CameraTurnDecision.decide(true, true));
     }
 
     @Test
