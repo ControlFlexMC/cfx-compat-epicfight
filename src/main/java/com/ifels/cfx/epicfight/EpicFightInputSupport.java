@@ -25,6 +25,8 @@ public final class EpicFightInputSupport {
     public static final String WEAPON_SPECIAL_ACTION_ID = "epicfight:key.epicfight.weapon_special_skill";
     /** Dynamic ControlFlex action id for {@code key.epicfight.show_tooltip}. */
     public static final String SHOW_TOOLTIP_ACTION_ID = "epicfight:key.epicfight.show_tooltip";
+    /** Registered native ControlFlex battle-attack action. */
+    public static final String ATTACK_ACTION_ID = "cfx_compat_epicfight:attack";
 
     private EpicFightInputSupport() {
     }
@@ -73,8 +75,11 @@ public final class EpicFightInputSupport {
         }
         if (key == settings.keyBindAttack) {
             // Attack hold: Epic Fight's long-press window checks the attack key
-            // while charging the shared-key Weapon Special Skill.
-            return provider.isGameActionActive("attack");
+            // while charging the shared-key Weapon Special Skill. Both the
+            // built-in attack action and the native battle-only attack action
+            // count as held.
+            return provider.isGameActionActive("attack")
+                    || provider.isGameActionActive(ATTACK_ACTION_ID);
         }
         if (key == settings.keyBindSneak) {
             // Epic Fight polls sneak while deciding whether a dodge bound to the

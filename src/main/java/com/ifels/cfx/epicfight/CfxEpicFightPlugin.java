@@ -36,7 +36,9 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
     private final EpicFightStateBridge stateBridge = new EpicFightStateBridge();
     private final EpicFightWeaponSkillBridge weaponSkillBridge = new EpicFightWeaponSkillBridge();
     private final EpicFightGuardBridge guardBridge = new EpicFightGuardBridge();
+    private final EpicFightAttackBridge attackBridge = new EpicFightAttackBridge();
     private IControlFlexAction guardAction;
+    private IControlFlexAction attackAction;
 
     public static CfxEpicFightPlugin getInstance() {
         return instance;
@@ -97,15 +99,15 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
     }
 
     /**
-     * Registers the native ControlFlex guard action (in-game only, no default
-     * binding, no group scope so it stays visible in the global action lists).
-     * ControlFlex attributes it to the Epic Fight card through the bundled
-     * compat config's {@code cfxActions}.
+     * Registers the native ControlFlex guard and battle-attack actions
+     * (in-game only, no default binding, no group scope so they stay visible in
+     * the global action lists). ControlFlex attributes them to the Epic Fight
+     * card through the bundled compat config's {@code cfxActions}.
      */
     @Override
     public void onRegisterActions(IActionRegistrar registrar) {
         if (!requireApiVersion(MIN_API_VERSION)) {
-            LOGGER.warn("[cfx-compat-epicfight] ControlFlex API {}+ required for the guard action, found: {} — not registered",
+            LOGGER.warn("[cfx-compat-epicfight] ControlFlex API {}+ required for native actions, found: {} — not registered",
                     MIN_API_VERSION, ControlFlexApi.getApiVersion());
             return;
         }
@@ -114,7 +116,13 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
                         .nameKey(EpicFightGuardBridge.NAME_KEY)
                         .layer(ActionLayer.IN_GAME)
                         .build());
-        LOGGER.info("[cfx-compat-epicfight] Registered ControlFlex action {}", EpicFightGuardBridge.ACTION_ID);
+        attackAction = registrar.register(
+                ActionRegistration.builder(EpicFightAttackBridge.ACTION_ID)
+                        .nameKey(EpicFightAttackBridge.NAME_KEY)
+                        .layer(ActionLayer.IN_GAME)
+                        .build());
+        LOGGER.info("[cfx-compat-epicfight] Registered ControlFlex actions {} and {}",
+                EpicFightGuardBridge.ACTION_ID, EpicFightAttackBridge.ACTION_ID);
     }
 
     @Override
@@ -152,9 +160,18 @@ public class CfxEpicFightPlugin implements IControlFlexPlugin {
         return guardBridge;
     }
 
+    public EpicFightAttackBridge getAttackBridge() {
+        return attackBridge;
+    }
+
     /** Handle of the registered {@code cfx_compat_epicfight:guard} action, or null if unregistered. */
     public IControlFlexAction getGuardAction() {
         return guardAction;
+    }
+
+    /** Handle of the registered {@code cfx_compat_epicfight:attack} action, or null if unregistered. */
+    public IControlFlexAction getAttackAction() {
+        return attackAction;
     }
 
     private static Path resolveModsDir() {

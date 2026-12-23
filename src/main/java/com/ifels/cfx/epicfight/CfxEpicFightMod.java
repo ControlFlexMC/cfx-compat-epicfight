@@ -27,6 +27,7 @@ public class CfxEpicFightMod {
             plugin.getStateBridge().tick();
             plugin.getWeaponSkillBridge().tick();
             plugin.getGuardBridge().tick();
+            plugin.getAttackBridge().tick();
         }
     }
 }

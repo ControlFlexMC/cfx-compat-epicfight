@@ -11,10 +11,12 @@
 | `EpicFightWeaponSkillBridge` | 由 ControlFlex 动作驱动 `WEAPON_SPECIAL_ATTACK`。 |
 | `WeaponSkillPressController` | 纯按下沿 + 8 tick 重试状态机。 |
 | `EpicFightGuardBridge` + `GuardUseInjection` | 原生格挡动作 → 按住原版使用键。 |
+| `EpicFightAttackBridge` + `AttackPressController` | 原生仅战斗模式攻击动作 → `attackKeyPressed` Invoker。 |
 | `EpicFightStateBridge` + `BattleModeTracker` | 轮询并去重 `epicfight:battle_mode`。 |
 | `EpicFightCameraBridge` + `CameraTurnDecision` | `ICameraLookConsumer` 复刻 EF 16.6.5 `MixinMouseHelper`。 |
 | `CompatConfigInstaller` | 纯 SHA-1 比较 + 遗留文件删除（Java 8 兼容的十六进制实现）。 |
 | `mixin/ControllEngineMixin` | `isKeyDown(KeyBinding)` 的 HEAD 钩子。 |
+| `mixin/ControllEngineAttackInvoker` | 供原版攻击动作调用的 `@Invoker("attackKeyPressed")` 接口。 |
 
 ## compat 配置
 
@@ -23,7 +25,7 @@
 ```json
 {
   "version": "",
-  "cfxActions": ["cfx_compat_epicfight:guard"],
+  "cfxActions": ["cfx_compat_epicfight:guard", "cfx_compat_epicfight:attack"],
   "inGameKeys": {
     "channels": ["keyMapping", "eventBus"],
     "key.epicfight.switch_mode": {},
@@ -54,6 +56,7 @@
 | `key.epicfight.skill_gui` | `keyMapping` | `tick()` → `SKILL_EDIT.isPressed()` → `SkillEditScreen` | — |
 | `key.epicfight.show_tooltip` | `screenKeys`、`keyMapping` | `RenderEngine$Events.itemTooltip` → `isKeyDown` | `ControllEngineMixin` |
 | `cfx_compat_epicfight:guard` | ControlFlex 原生动作 | `handleKeybinds → startUseItem → RightClickItem → GuardSkill` | `EpicFightGuardBridge` |
+| `cfx_compat_epicfight:attack` | ControlFlex 原生动作（仅战斗模式） | 经 Invoker 调 `ControllEngine.attackKeyPressed(keyBindAttack, 1)` → tick 内点按/长按状态机 | `EpicFightAttackBridge` + `AttackPressController` |
 
 ## 武器特殊技能桥
 
@@ -74,6 +77,22 @@ if (executed) {
 
 `WeaponSkillPressController`：战斗模式上升沿立即尝试并预置 8 tick 重试预算（对应 EF `reserveCounter`）；失败后每 tick 重试；成功清零；玩家/API/引擎不可用时 `reset()`。单测按总尝试次数 1 + 8 = 9 覆盖。
 
+## 仅战斗模式攻击桥
+
+`EpicFightAttackBridge.tick()` 轮询 `cfx_compat_epicfight:attack`：
+
+```java
+boolean active = action.isActive();
+if (!controller.beginTick(active, patch.isBattleMode())) return; // 仅战斗模式上升沿
+if (player.isSpectator()) return;
+((ControllEngineAttackInvoker) (Object) engine).cfx$attackKeyPressed(settings.keyBindAttack, 1);
+```
+
+- `AttackPressController.beginTick(active, battleMode)` 只在战斗模式的上升沿返回 true；非战斗模式按住不松、进入战斗不会触发，必须松开再按。
+- `ControllEngineAttackInvoker` 为 `@Mixin(value = ControllEngine.class, remap = false)` 接口，方法标注 `@Invoker(value = "attackKeyPressed", remap = false)`。
+- `EpicFightInputSupport.isHeldByControlFlex(keyBindAttack)` 同时接受 ControlFlex 内建 `"attack"` 与 `cfx_compat_epicfight:attack`，所以按住期间 EF 的 `isKeyDown(keyBindAttack)` 为 true（点按松手 → 普通/空中攻击；共享键长按 → 武器特殊技能）。
+- 只驱动战斗模式；挖矿与原版攻击继续使用 ControlFlex 内建 `attack`（不要把两者绑在同一键上）。
+
 ## `ControllEngine.isKeyDown` Mixin
 
 ```java
@@ -89,7 +108,7 @@ public abstract class ControllEngineMixin {
 `EpicFightInputSupport.isHeldByControlFlex` 的映射：
 
 - `SPECIAL_SKILL_TOOLTIP` ↔ GUI 动作 `epicfight:key.epicfight.show_tooltip`（或游戏内动作，或物理 `key.isKeyDown()`）；
-- `gameSettings.keyBindAttack` ↔ 内建 `"attack"`（让手柄按住攻击也能走 EF 原生的长按触发共享键特殊技能路径）；
+- `gameSettings.keyBindAttack` ↔ 内建 `"attack"` 或 `cfx_compat_epicfight:attack`（让手柄按住攻击也能走 EF 原生的长按触发共享键特殊技能路径）；
 - `gameSettings.keyBindSneak` ↔ `"sneak"`（闪避绑定到潜行键时的判断）；
 - `gameSettings.keyBindBack` ↔ `"move_backward"`（`shouldBlockMoving`）。
 
@@ -133,8 +152,9 @@ Java 8 约束：手动实现 SHA-1 十六进制（`HexFormat` 是 Java 17 才有
 
 ## 测试
 
-`./gradlew build` 运行 35 个单测：
+`./gradlew build` 运行 39 个单测：
 
+- `AttackPressControllerTest`（4）
 - `BattleModeTrackerTest`（4）
 - `CameraTurnDecisionTest`（4）
 - `CompatConfigInstallerTest`（9）

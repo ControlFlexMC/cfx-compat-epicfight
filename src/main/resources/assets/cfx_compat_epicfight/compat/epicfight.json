@@ -15,7 +15,8 @@
     {
       "version": "",
       "cfxActions": [
-        "cfx_compat_epicfight:guard"
+        "cfx_compat_epicfight:guard",
+        "cfx_compat_epicfight:attack"
       ],
       "inGameKeys": {
         "channels": ["keyMapping", "eventBus"],

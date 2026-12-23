@@ -26,6 +26,9 @@ Gamepad
      │      → ControllEngine.tick → SKILL_EDIT.isPressed()
      ├─ screenKeys show_tooltip → EpicFightInputSupport
      │      → ControllEngineMixin.isKeyDown (HEAD, returns true while active)
+     ├─ cfx_compat_epicfight:attack (battle mode only)
+     │      → EpicFightAttackBridge → ControllEngineAttackInvoker
+     │        (attackKeyPressed on press edge; hold state via isKeyDown mixin)
      ├─ vanilla Input (DualInput) ──────────→ attack / movement / use
      └─ ICameraLookConsumer
             → EpicFightCameraBridge → CameraTurnDecision
@@ -70,6 +73,29 @@ listed above.
   called, matching EF's dedicated-key handler.
 - Retry budget mirrors EF's `reserveCounter` (8 ticks) via
   `WeaponSkillPressController`.
+
+### Battle-only Attack action
+
+`cfx_compat_epicfight:attack` is registered next to `guard`
+(`ActionLayer.IN_GAME`, no default binding) and listed in `cfxActions`;
+`lang/{en_us,zh_cn}.json` provides `key.cfx_compat_epicfight.attack`.
+
+Epic Fight 16.6.5's battle attack is not read from `keyBindAttack.isDown()`:
+`ControllEngine.attackKeyPressed(KeyBinding, int)` (Forge input event) arms
+`mouseLeftPressToggle`, then `tick()` picks `BASIC_ATTACK` / `AIR_ATTACK` on
+release or `WEAPON_SPECIAL_ATTACK` after a long hold on the shared key.
+
+- `EpicFightAttackBridge` polls the action; `AttackPressController` emits only
+  the press edge and only in battle mode. A button already held outside battle
+  mode does not fire on entering battle; release + repress is required.
+- On the edge it calls EF's private `attackKeyPressed(keyBindAttack, 1)`
+  through the `ControllEngineAttackInvoker` `@Invoker` mixin (`remap = false`),
+  so tap/hold/release and the shared-key long-press path work like a real key
+  press and no Forge mouse event is posted.
+- `EpicFightInputSupport.isHeldByControlFlex(keyBindAttack)` also accepts this
+  action, keeping `ControllEngine.isKeyDown(keyBindAttack)` true while held.
+- Mining mode / vanilla attacks stay on ControlFlex's built-in `attack`; do not
+  bind both attack actions to the same button.
 
 ### Raw-GLFW `isKeyDown` Mixin
 
@@ -125,7 +151,7 @@ and returns `false` so ControlFlex turns the player.
 | Production remap | `defaultRemapJar = true` — MCP → SRG |
 | Epic Fight dependency | Curse Maven `curse.maven:epicfight-405076:4867904` (`compileOnly`) |
 | ControlFlex API | `com.github.ControlFlexMC:control-flex-api:0.9.3` (Java 8 bytecode) |
-| Mixin | `cfx-compat-epicfight.mixins.json`, `compatibilityLevel: JAVA_8`, `remap = false`, no annotation processor/refmap needed |
+| Mixin | `cfx-compat-epicfight.mixins.json` (`ControllEngineMixin`, `ControllEngineAttackInvoker`), `compatibilityLevel: JAVA_8`, `remap = false`, no annotation processor/refmap needed |
 | Artifact | `cfx-compat-epicfight-0.8.8.1-mc1.16.5-forge.jar` (release omits build id) |
 
 ## Known limitations
@@ -136,4 +162,6 @@ and returns `false` so ControlFlex turns the player.
 - No guide HUD entries: ControlFlex 0.9.x ignores `guides/mods/`.
 - The weapon special-skill tooltip only fires while a screen is open and the
   `show_tooltip` GUI action is held.
+- `cfx_compat_epicfight:attack` is intentionally battle-mode only; mining mode
+  requires ControlFlex's built-in `attack`.
 - Compat JSON is source of truth; tests cover the pure controllers/deciders only.

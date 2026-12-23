@@ -22,6 +22,9 @@ Epic Fight 16.6.5 没有 controller SPI。`ControllEngine` 订阅 Forge `InputEv
      │      → ControllEngine.tick → SKILL_EDIT.isPressed()
      ├─ screenKeys show_tooltip → EpicFightInputSupport
      │      → ControllEngineMixin.isKeyDown（HEAD，激活时返回 true）
+     ├─ cfx_compat_epicfight:attack（仅战斗模式）
+     │      → EpicFightAttackBridge → ControllEngineAttackInvoker
+     │        （上升沿调 attackKeyPressed；按住状态经 isKeyDown Mixin）
      ├─ 原版输入（DualInput）───────────────→ 攻击 / 移动 / 使用
      └─ ICameraLookConsumer
             → EpicFightCameraBridge → CameraTurnDecision
@@ -54,6 +57,17 @@ Epic Fight 16.6.5 没有 `guard`、`weapon_innate_skill`、`mover_skill`、`lock
 - compat JSON 给 `key.epicfight.weapon_special_skill` 单独设为 `keyMapping` 通道，不广播共享左键 Forge 事件（避免误触攻击或其它监听左键的模组）。
 - `EpicFightWeaponSkillBridge` 每客户端 tick 轮询动作状态，战斗模式下检测到上升沿时对 `SkillCategories.WEAPON_SPECIAL_ATTACK` 调用 `SkillContainer.sendExecuteRequest(LocalPlayerPatch, Set)`；成功后用 `EpicFightNetworkManager.sendToServer` 发送排队的数据包并调用 `ControllEngine.lockHotkeys()`，与 EF 独立键处理一致。
 - `WeaponSkillPressController` 复刻 EF 的 `reserveCounter` 预算（8 tick）。
+
+### 仅战斗模式的攻击动作
+
+`cfx_compat_epicfight:attack` 与 `guard` 一起注册（`ActionLayer.IN_GAME`、无默认绑定），并列入 `cfxActions`；`lang/{en_us,zh_cn}.json` 提供 `key.cfx_compat_epicfight.attack`。
+
+EF 16.6.5 的战斗攻击不读 `keyBindAttack.isDown()`：`ControllEngine.attackKeyPressed(KeyBinding, int)`（由 Forge 输入事件触发）置 `mouseLeftPressToggle`，随后 `tick()` 在松开时出 `BASIC_ATTACK` / `AIR_ATTACK`，或共享键长按后出 `WEAPON_SPECIAL_ATTACK`。
+
+- `EpicFightAttackBridge` 轮询动作；`AttackPressController` 只在战斗模式的上升沿返回触发。非战斗模式按住不松、进入战斗不会触发，必须松开再按。
+- 上升沿通过 `ControllEngineAttackInvoker`（`@Mixin(value = ControllEngine.class, remap = false)` + `@Invoker(value = "attackKeyPressed", remap = false)`）调用私有 `attackKeyPressed(keyBindAttack, 1)`，完整复用点按/长按/共享键状态机，且不向 Forge 总线广播鼠标事件。
+- `EpicFightInputSupport.isHeldByControlFlex(keyBindAttack)` 同时接受该动作，按住期间 `ControllEngine.isKeyDown(keyBindAttack)` 保持 true。
+- 挖矿模式与原版攻击仍走 ControlFlex 内建 `attack`；不要把两个攻击动作绑在同一个手柄键上。
 
 ### 原始 GLFW 的 `isKeyDown` Mixin
 
@@ -90,7 +104,7 @@ else { if (renderEngine.isPlayerRotationLocked()) renderEngine.unlockRotation(pl
 | 生产重映射 | `defaultRemapJar = true` —— MCP → SRG |
 | Epic Fight 依赖 | Curse Maven `curse.maven:epicfight-405076:4867904`（`compileOnly`） |
 | ControlFlex API | `com.github.ControlFlexMC:control-flex-api:0.9.3`（Java 8 字节码） |
-| Mixin | `cfx-compat-epicfight.mixins.json`，`compatibilityLevel: JAVA_8`，`remap = false`；无需注解处理器/refmap |
+| Mixin | `cfx-compat-epicfight.mixins.json`（`ControllEngineMixin`、`ControllEngineAttackInvoker`），`compatibilityLevel: JAVA_8`，`remap = false`；无需注解处理器/refmap |
 | 产物 | `cfx-compat-epicfight-0.8.8.1-mc1.16.5-forge.jar`（release 省略 build id） |
 
 ## 已知限制
@@ -98,4 +112,5 @@ else { if (renderEngine.isPlayerRotationLocked()) renderEngine.unlockRotation(pl
 - Epic Fight 16.6.5 没有 `mover_skill`、`lock_on`、`weapon_innate_skill` 或 guard 键位；只暴露 16.6.5 的 5 个按键与原生格挡动作。
 - 不提供指南 HUD 条目：ControlFlex 0.9.x 忽略 `guides/mods/`。
 - 武器特殊技能 tooltip 只在界面打开且按住 `show_tooltip` GUI 动作时触发。
+- `cfx_compat_epicfight:attack` 有意仅在战斗模式生效；挖矿模式需使用 ControlFlex 内建 `attack`。
 - compat JSON 以打包资源为准；单测仅覆盖纯逻辑状态机。

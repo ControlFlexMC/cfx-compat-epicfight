@@ -11,10 +11,12 @@
 | `EpicFightWeaponSkillBridge` | Drives `WEAPON_SPECIAL_ATTACK` from the ControlFlex action. |
 | `WeaponSkillPressController` | Pure press-edge + 8-tick retry state machine. |
 | `EpicFightGuardBridge` + `GuardUseInjection` | Native guard action → hold vanilla use key. |
+| `EpicFightAttackBridge` + `AttackPressController` | Native battle-only attack action → `attackKeyPressed` invoker. |
 | `EpicFightStateBridge` + `BattleModeTracker` | Poll and dedupe `epicfight:battle_mode`. |
 | `EpicFightCameraBridge` + `CameraTurnDecision` | `ICameraLookConsumer` mirroring EF 16.6.5 `MixinMouseHelper`. |
 | `CompatConfigInstaller` | Pure SHA-1 compare + legacy file delete (Java 8 compatible hex). |
 | `mixin/ControllEngineMixin` | `isKeyDown(KeyBinding)` HEAD hook. |
+| `mixin/ControllEngineAttackInvoker` | `@Invoker("attackKeyPressed")` interface for the native attack action. |
 
 ## Compat config
 
@@ -24,7 +26,7 @@
 ```json
 {
   "version": "",
-  "cfxActions": ["cfx_compat_epicfight:guard"],
+  "cfxActions": ["cfx_compat_epicfight:guard", "cfx_compat_epicfight:attack"],
   "inGameKeys": {
     "channels": ["keyMapping", "eventBus"],
     "key.epicfight.switch_mode": {},
@@ -61,6 +63,7 @@
 | `key.epicfight.skill_gui` | `keyMapping` | `tick()` → `SKILL_EDIT.isPressed()` → `SkillEditScreen` | — |
 | `key.epicfight.show_tooltip` | `screenKeys`, `keyMapping` | `RenderEngine$Events.itemTooltip` → `isKeyDown` | `ControllEngineMixin` |
 | `cfx_compat_epicfight:guard` | ControlFlex native action | `handleKeybinds → startUseItem → RightClickItem → GuardSkill` | `EpicFightGuardBridge` |
+| `cfx_compat_epicfight:attack` | ControlFlex native action (battle mode only) | `ControllEngine.attackKeyPressed(keyBindAttack, 1)` via invoker → tick tap/hold state machine | `EpicFightAttackBridge` + `AttackPressController` |
 
 ## Weapon Special Skill bridge
 
@@ -84,6 +87,29 @@ and arms 8 retry ticks (EF `reserveCounter`); each failed attempt retries on the
 next ticks; success resets the budget; `reset()` clears edge + budget when the
 player/API/engine is unavailable. Tests use the same 9-attempt total (1 + 8).
 
+## Battle-only attack bridge
+
+`EpicFightAttackBridge.tick()` polls `cfx_compat_epicfight:attack`:
+
+```java
+boolean active = action.isActive();
+if (!controller.beginTick(active, patch.isBattleMode())) return; // rising edge + battle mode only
+if (player.isSpectator()) return;
+((ControllEngineAttackInvoker) (Object) engine).cfx$attackKeyPressed(settings.keyBindAttack, 1);
+```
+
+- `AttackPressController.beginTick(active, battleMode)` returns true only on the
+  rising edge in battle mode; holding the button while outside battle mode does
+  not trigger on entering battle, release + repress is required.
+- `ControllEngineAttackInvoker` is a `@Mixin(value = ControllEngine.class, remap = false)`
+  interface with `@Invoker(value = "attackKeyPressed", remap = false)`.
+- `EpicFightInputSupport.isHeldByControlFlex(keyBindAttack)` returns true for
+  ControlFlex built-in `"attack"` **or** `cfx_compat_epicfight:attack`, so EF's
+  `isKeyDown(keyBindAttack)` stays true while held (tap = basic/air attack on
+  release, shared-key long hold = Weapon Special Skill).
+- Only battle mode is driven; vanilla mining/attacks still use ControlFlex's
+  built-in `attack` (do not bind both to one button).
+
 ## `ControllEngine.isKeyDown` Mixin
 
 ```java
@@ -99,8 +125,8 @@ public abstract class ControllEngineMixin {
 `EpicFightInputSupport.isHeldByControlFlex` checks:
 - `SPECIAL_SKILL_TOOLTIP` ↔ GUI action `epicfight:key.epicfight.show_tooltip`
   (or in-game action, or physical `key.isKeyDown()`);
-- `gameSettings.keyBindAttack` ↔ built-in `"attack"` (keeps EF's hold-Attack
-  long-press path working for a gamepad-held Attack button);
+- `gameSettings.keyBindAttack` ↔ built-in `"attack"` or
+  `cfx_compat_epicfight:attack` (keeps EF's hold-Attack long-press path working);
 - `gameSettings.keyBindSneak` ↔ `"sneak"` (dodge bound to sneak key path);
 - `gameSettings.keyBindBack` ↔ `"move_backward"` (`shouldBlockMoving`).
 
@@ -162,8 +188,9 @@ manual `InputStream` buffer loop (`readAllBytes` is Java 9+), no `var`/records.
 
 ## Tests
 
-`./gradlew build` runs 35 tests:
+`./gradlew build` runs 39 tests:
 
+- `AttackPressControllerTest` (4)
 - `BattleModeTrackerTest` (4)
 - `CameraTurnDecisionTest` (4)
 - `CompatConfigInstallerTest` (9)

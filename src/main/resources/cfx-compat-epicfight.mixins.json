@@ -4,7 +4,8 @@
   "package": "com.ifels.cfx.epicfight.mixin",
   "compatibilityLevel": "JAVA_8",
   "client": [
-    "ControllEngineMixin"
+    "ControllEngineMixin",
+    "ControllEngineAttackInvoker"
   ],
   "injectors": {
     "defaultRequire": 1

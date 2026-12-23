@@ -21,6 +21,7 @@ Epic Fight 16.6.5 has no controller-mod SPI. Its `ControllEngine` listens to For
 | **Epic Fight keys on gamepad** | Deploys `epicfight.json` into `config/controlflex/compat/mods/` (full override of the 20.x built-in config) with the 16.6.5 key set, per-key channels and two tips. |
 | **Weapon Special Skill** | `weapon_special_skill` uses `keyMapping` only (no shared left-click Forge event). A bridge polls the ControlFlex action, calls `SkillContainer.sendExecuteRequest(patch, packets)` on the press edge, retries within Epic Fight's `reserveCounter` budget (8 ticks), sends queued packets and locks hotkeys. |
 | **Dedicated Guard action** | `cfx_compat_epicfight:guard` (listed on the Epic Fight card via `cfxActions`) holds vanilla `keyBindUseItem` while active so `startUseItem → RightClickItem → GuardSkill` runs; independent of the Use button. |
+| **Battle-only Attack action** | `cfx_compat_epicfight:attack` (Epic Fight card, battle mode only) invokes Epic Fight's native `ControllEngine.attackKeyPressed` on the press edge through a Mixin invoker; while held, the `isKeyDown` mixin reports the attack key held, so tap = basic/air attack on release and long hold on the shared button = Weapon Special Skill. No Forge left-click event is broadcast. |
 | **Battle mode state** | Polls `LocalPlayerPatch.isBattleMode()` once per client tick and pushes `epicfight:battle_mode` to ControlFlex when it changes. |
 | **Camera support** | `ICameraLookConsumer`: turning-locked (and not riding a jumpable mount) → `RenderEngine.setCameraRotation(pitch, yaw)`; otherwise unlocks EF's render camera if locked and lets ControlFlex turn the player. |
 | **Tooltip** | `key.epicfight.show_tooltip` in `screenKeys`; the `isKeyDown` mixin reports it while ControlFlex's GUI action is active. |
@@ -41,6 +42,7 @@ Drop the mod JAR into `mods/` next to ControlFlex and Epic Fight. Every launch S
 - **Weapon Special Skill**: bind any gamepad button (HOLD recommended). In battle mode, holding Attack also triggers it while the skill keeps its default shared button; the bridge handles the dedicated button independently.
 - **Skill Editor** (`key.epicfight.skill_gui`): `keyMapping` only; Epic Fight polls it via `consumeClick`.
 - **Guard (`cfx_compat_epicfight:guard`)**: bind any gamepad button (HOLD, or TOGGLE to keep it). Needs a weapon with guard capability (sword, greatsword, katana, longsword, axe, …) and no stun.
+- **Attack (`cfx_compat_epicfight:attack`)**: battle mode only. Bind a gamepad button (HOLD recommended) — tap does a basic/air attack on release, holding on the shared default button triggers Weapon Special Skill. Do not bind it to the same button as ControlFlex's built-in `attack`; use the built-in `attack` for mining mode and vanilla attacks.
 - **Show tooltip** (`key.epicfight.show_tooltip`): screen-layer action; shows the weapon special-skill tooltip while held in the inventory.
 - Epic Fight 16.6.5 has no `mover_skill`, `lock_on` or `weapon_innate_skill` key bindings, so they are not listed.
 - No guide HUD entries: ControlFlex 0.9.x ignores `guides/mods/`.
